@@ -8,6 +8,7 @@
 #else
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <cerrno>
 #include <openssl/evp.h>
 #endif
@@ -21,7 +22,9 @@
 #include <mutex>
 #include <algorithm>
 #include <iostream>
+#include <cstdio>
 #include "wii_types.hpp"
+#include "rvz_reader.hpp"
 
 #ifdef _WIN32
 #pragma comment(lib, "bcrypt.lib")
@@ -46,9 +49,11 @@ public:
 
     bool isOpen = false;
     bool isWbfs = false;
+    bool isRvz = false;
     bool isWiiDisc = false;
     bool isPartitionEncrypted = false;
     std::string imagePath;
+    RvzReader rvz;
 
     // Geometria WBFS
     uint32_t nHdSec = 0;
@@ -63,6 +68,7 @@ public:
     uint64_t dataPartOffset = 0;      // offset della partizione nel disco virtuale
     uint64_t dataPartDataOffset = 0;  // offset dei cluster dati nella partizione (tipicamente 0x20000)
     uint64_t dataPartDataSize = 0;
+    uint64_t discLogicalSize = 0; // dimensione logica del disco (offset OOB / Error #001)
     uint8_t titleKey[16] = {};
 
     // Header boot, BI2, DOL, FST
@@ -345,11 +351,21 @@ public:
 #endif
     }
 
+    static bool HasRvzMagic(const std::string& path) {
+        std::FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) return false;
+        uint8_t m[4] = {};
+        const size_t got = std::fread(m, 1, 4, f);
+        std::fclose(f);
+        return got == 4 && ReadBE32(m) == 0x52565A01u;
+    }
+
     static bool IsDiscImage(const std::string& path) {
         std::string low = path;
         std::transform(low.begin(), low.end(), low.begin(), ::tolower);
         if (low.size() >= 5 && low.substr(low.size() - 5) == ".wbfs") return true;
         if (low.size() >= 4 && low.substr(low.size() - 4) == ".iso")  return true;
+        if (low.size() >= 4 && low.substr(low.size() - 4) == ".rvz")  return true;
 
         const bool device = IsDevicePath(path);
         const std::string openPath = NormalizePath(path);
@@ -378,6 +394,7 @@ public:
         ::close(h);
 #endif
         if (!ok) return false;
+        if (ReadBE32(hdr) == 0x52565A01u) return true; // immagine RVZ
         if (std::memcmp(hdr, "WBFS", 4) == 0) return true;
         if (ReadBE32(hdr + 0x18) == 0x5D1C9EA3u || ReadBE32(hdr + 0x1C) == 0xC2339F3Du) return true;
         return false;
@@ -392,7 +409,7 @@ public:
         HANDLE h = CreateFileA(openPath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                OPEN_EXISTING, device ? FILE_FLAG_RANDOM_ACCESS : FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h == INVALID_HANDLE_VALUE) return false;
-        uint8_t hdr[0x100] = {};
+        uint8_t hdr[0x140] = {};
         bool ok = false;
         if (device) {
             ok = RawSectorRead(h, 0, hdr, sizeof(hdr));
@@ -404,7 +421,7 @@ public:
 #else
         const int h = ::open(openPath.c_str(), O_RDONLY | O_CLOEXEC);
         if (h < 0) return false;
-        uint8_t hdr[0x100] = {};
+        uint8_t hdr[0x140] = {};
         bool ok = false;
         if (device) {
             ok = RawSectorRead(h, 0, hdr, sizeof(hdr));
@@ -414,12 +431,18 @@ public:
         ::close(h);
 #endif
         if (!ok) return false;
-        const uint32_t wiiMagic = ReadBE32(hdr + 0x18);
-        const uint32_t gcMagic = ReadBE32(hdr + 0x1C);
+        const uint8_t* dh = hdr;
+        if (ReadBE32(hdr) == 0x52565A01u) {
+            // RVZ: l'header disco (0x80 byte) e' in dHeader dentro la disc struct @ 0x48.
+            if (ReadBE32(hdr + 0x48) != 2) return false;
+            dh = hdr + 0x58;
+        }
+        const uint32_t wiiMagic = ReadBE32(dh + 0x18);
+        const uint32_t gcMagic = ReadBE32(dh + 0x1C);
         if (wiiMagic != 0x5D1C9EA3u && gcMagic != 0xC2339F3Du) return false;
         info.isWii = (wiiMagic == 0x5D1C9EA3u);
-        info.gameId.assign(reinterpret_cast<const char*>(hdr), 6);
-        const char* titlePtr = reinterpret_cast<const char*>(hdr + 0x20);
+        info.gameId.assign(reinterpret_cast<const char*>(dh), 6);
+        const char* titlePtr = reinterpret_cast<const char*>(dh + 0x20);
         info.gameTitle.assign(titlePtr, strnlen(titlePtr, 64));
         return true;
     }
@@ -454,9 +477,11 @@ public:
         std::lock_guard<std::mutex> lock(ioMutex);
         isOpen = false;
         isWbfs = false;
+        isRvz = false;
         isWiiDisc = false;
         isPartitionEncrypted = false;
         deviceFile = false;
+        rvz.Close();
         wlbaTable.clear();
         clusterCache.clear();
         clusterLru.clear();
@@ -475,6 +500,46 @@ public:
     bool Open(const std::string& path) {
         Close();
         std::lock_guard<std::mutex> lock(ioMutex);
+
+        // Immagine disco RVZ: il lettore dedicato espone la partizione dati gia'
+        // decifrata e senza aree hash, quindi non serve AES.
+        if (RvzReader::IsRvz(path) || HasRvzMagic(path)) {
+            Log("[DISC] Rilevata immagine disco RVZ: " + path);
+            if (!rvz.Open(path) || !rvz.PrepareBoot()) {
+                Log("[DISC] Apertura/preparazione immagine RVZ fallita: " + path);
+                rvz.Close();
+                return false;
+            }
+            isRvz = true;
+            isOpen = true;
+            isWbfs = false;
+            isWiiDisc = true;
+            isPartitionEncrypted = false;
+            deviceFile = false;
+            imagePath = path;
+            gameId = rvz.gameId;
+            gameTitle = rvz.gameTitle;
+            regionByte = (uint8_t)((gameId.size() >= 4 && gameId[3] == 'E') ? 1 : (gameId.size() >= 4 && gameId[3] == 'J') ? 0 : (gameId.size() >= 4 && gameId[3] == 'K') ? 4 : 2);
+            bootAndBi2 = rvz.bootAndBi2;
+            fstData = rvz.fstData;
+            dolOffsetInPart = (uint32_t)rvz.dolOffsetInPart;
+            fstOffsetInPart = (uint32_t)rvz.fstOffsetInPart;
+            fstSize = (uint32_t)rvz.fstSize;
+            // La partizione (ticket/TMD) parte 0x20000 byte prima dei dati del settore 0.
+            dataPartOffset = (rvz.partDataDiscOffset >= 0x20000ULL) ? (rvz.partDataDiscOffset - 0x20000ULL) : 0;
+            dataPartDataOffset = 0x20000ULL;
+            dataPartDataSize = 0;
+            discLogicalSize = rvz.IsoSize();
+            {
+                char dlog[384];
+                snprintf(dlog, sizeof(dlog), "[DISC] Montato disco RVZ: %s \"%s\" (DOL @ 0x%llX, FST @ 0x%X, sz 0x%X, boot+bi2=%zu, fst=%zu)",
+                         gameId.c_str(), gameTitle.c_str(),
+                         (unsigned long long)dolOffsetInPart, fstOffsetInPart, fstSize,
+                         bootAndBi2.size(), fstData.size());
+                Log(dlog);
+            }
+            return true;
+        }
 
         deviceFile = IsDevicePath(path);
         const std::string openPath = NormalizePath(path);
@@ -544,10 +609,18 @@ public:
             for (size_t i = 0; i < wlbaTable.size(); ++i) {
                 wlbaTable[i] = ReadBE16(slotBuf.data() + 0x100 + i * 2);
             }
+            discLogicalSize = (uint64_t)wlbaTable.size() * wbfsSecSz;
             Log("[DISC] Tabella WBFS letta: " + std::to_string(wlbaTable.size()) + " settori");
         } else {
             isWbfs = false;
             Log("[DISC] Formato ISO raw (nessun header WBFS)");
+#ifdef _WIN32
+            LARGE_INTEGER fsz{};
+            if (GetFileSizeEx(fileHandle, &fsz)) discLogicalSize = (uint64_t)fsz.QuadPart;
+#else
+            struct stat st{};
+            if (fstat(fileHandle, &st) == 0) discLogicalSize = (uint64_t)st.st_size;
+#endif
         }
 
         // Lettura disc header (virtual offset 0)
@@ -717,6 +790,7 @@ public:
     bool ReadDisc(uint64_t discOffset, void* dst, uint32_t size) const {
         std::lock_guard<std::mutex> lock(ioMutex);
         if (!isOpen) return false;
+        if (isRvz) return rvz.ReadDiscRange(discOffset, dst, size);
         return ReadDiscInternal(discOffset, dst, size);
     }
 
@@ -724,6 +798,7 @@ public:
     bool ReadPartition(uint64_t relOffset, void* dst, uint32_t size) const {
         std::lock_guard<std::mutex> lock(ioMutex);
         if (!isOpen) return false;
+        if (isRvz) return rvz.ReadPartitionData(relOffset, dst, size);
         if (!isWiiDisc) {
             return ReadDiscInternal(relOffset, dst, size);
         }
@@ -749,6 +824,12 @@ public:
         if (!isOpen || dolOffsetInPart == 0) {
             Log("[DISC] ExtractMainDol: disco non aperto o offset DOL mancante");
             return false;
+        }
+        if (isRvz) {
+            std::lock_guard<std::mutex> lock(ioMutex);
+            const bool ok = rvz.ExtractMainDol(outDol);
+            Log(std::string("[DISC] ExtractMainDol RVZ: ") + (ok ? "ok" : "fallita") + ", " + std::to_string(outDol.size()) + " byte");
+            return ok;
         }
         uint8_t hdr[0x100] = {};
         if (!ReadPartition(dolOffsetInPart, hdr, sizeof(hdr))) {

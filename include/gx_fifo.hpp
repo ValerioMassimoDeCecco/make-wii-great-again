@@ -9,6 +9,7 @@
 #include <functional>
 #include <algorithm>
 #include <memory>
+#include <span>
 #include <mutex>
 #include <condition_variable>
 #include <thread>
@@ -90,6 +91,20 @@ struct RasterVertex {
     uint8_t c[4];
     uint8_t c1[4] = {0, 0, 0, 0};
     float u[8], v[8];
+};
+
+// Raw GX tap: receives unmodified BP/XF state, vertex streams and EFB copy commands so an
+// external renderer (ReUC D3D12) can execute them itself. Returning true skips the CPU path.
+struct RawGxSink {
+    virtual ~RawGxSink() = default;
+    virtual void OnRawBp(uint8_t reg, uint32_t val) { (void)reg; (void)val; }
+    virtual void OnRawXf(uint16_t addr, uint32_t val) { (void)addr; (void)val; }
+    virtual bool OnRawDraw(uint8_t primType, uint8_t vtxFmt, uint16_t vtxCount,
+                           const uint8_t* data, size_t byteSize) {
+        (void)primType; (void)vtxFmt; (void)vtxCount; (void)data; (void)byteSize;
+        return false;
+    }
+    virtual bool OnRawEFBCopy(uint32_t val) { (void)val; return false; }
 };
 
 /// Processore completo della pipeline GPU Hollywood (GX FIFO, CP, XF, BP, TEV, Texture e copia EFB->XFB).
@@ -278,6 +293,22 @@ public:
     };
     IGxHwBackend* hwBackend = nullptr; // non posseduto
     bool hwEnabled = false;
+
+    // Raw GX mirror/tap (not cleared by ResetState; sink not owned).
+    RawGxSink* rawSink = nullptr;
+    uint32_t rawBp[256] = {};
+    uint8_t rawBpWritten[256] = {};
+    uint64_t rawProcessEpoch = 0;  // increments on every ProcessFifo (guest RAM cannot change inside callbacks)
+    uint64_t rawCpLayoutEpoch = 0; // increments on CP VCD/VAT/array register writes (0x50..0xBF)
+    uint64_t rawCpIndexEpoch = 0;  // increments on CP matrix index register writes (0x30/0x40)
+    void SetRawSink(RawGxSink* sink) { rawSink = sink; }
+    RawGxSink* GetRawSink() const { return rawSink; }
+    std::span<const uint8_t> GetMem1Span() const {
+        return mem1 ? std::span<const uint8_t>(mem1, mem1Size) : std::span<const uint8_t>{};
+    }
+    std::span<const uint8_t> GetMem2Span() const {
+        return mem2 ? std::span<const uint8_t>(mem2, mem2Size) : std::span<const uint8_t>{};
+    }
     // Forza il readback GPU->CPU (idempotente): da usare prima di leggere efbColor/efbDepth24.
     bool SyncHwEfbToCpu() { return SyncHwToCpu(); }
 
@@ -736,6 +767,7 @@ private:
     }
 
     WII_NOINLINE void ProcessFifo() {
+        ++rawProcessEpoch;
         if (fifoReadPos >= fifoStream.size()) {
             fifoStream.clear();
             fifoReadPos = 0;
@@ -788,7 +820,11 @@ private:
                 if ((uint32_t)xfAddr + count <= 0x1000) {
                     const uint8_t* p = &stream[cursor + 5];
                     uint32_t* dst = &xfMem[xfAddr];
-                    for (uint32_t i = 0; i < count; ++i) dst[i] = BE32(p + i * 4);
+                    for (uint32_t i = 0; i < count; ++i) {
+                        const uint32_t v = BE32(p + i * 4);
+                        dst[i] = v;
+                        if (rawSink) rawSink->OnRawXf((uint16_t)(xfAddr + i), v);
+                    }
                 } else {
                     for (uint32_t i = 0; i < count; ++i) {
                         HandleXFRegister((uint16_t)(xfAddr + i), BE32(&stream[cursor + 5 + i * 4]));
@@ -812,7 +848,11 @@ private:
                 if (const uint8_t* p = GuestPtr(srcAddr, (size_t)count * 4)) {
                     if ((uint32_t)xfAddr + count <= 0x1000) {
                         uint32_t* dst = &xfMem[xfAddr];
-                        for (uint32_t i = 0; i < count; ++i) dst[i] = BE32(p + i * 4);
+                        for (uint32_t i = 0; i < count; ++i) {
+                            const uint32_t v = BE32(p + i * 4);
+                            dst[i] = v;
+                            if (rawSink) rawSink->OnRawXf((uint16_t)(xfAddr + i), v);
+                        }
                     } else {
                         for (uint32_t i = 0; i < count; ++i) {
                             HandleXFRegister((uint16_t)(xfAddr + i), BE32(p + i * 4));
@@ -901,17 +941,21 @@ private:
 
     void HandleCPRegister(uint8_t reg, uint32_t val) {
         if (reg == 0x30) {
+            ++rawCpIndexEpoch;
             curPosMtxIdx = val & 0x3F;
             curTexMtxIdx[0] = (val >> 6) & 0x3F;
             curTexMtxIdx[1] = (val >> 12) & 0x3F;
             curTexMtxIdx[2] = (val >> 18) & 0x3F;
             curTexMtxIdx[3] = (val >> 24) & 0x3F;
         } else if (reg == 0x40) {
+            ++rawCpIndexEpoch;
             curTexMtxIdx[4] = val & 0x3F;
             curTexMtxIdx[5] = (val >> 6) & 0x3F;
             curTexMtxIdx[6] = (val >> 12) & 0x3F;
             curTexMtxIdx[7] = (val >> 18) & 0x3F;
         } else if (reg >= 0x50 && reg <= 0x57) {
+            // CP VCD low/high are single global registers (reuc-recomp reads cp_[0x50]/cp_[0x60]);
+            // keep all 8 per-VAT slots mirrored so the consumers stay simple.
             for (int i = 0; i < 8; ++i) { vcdLo[i] = val; vtxFmtCache[i].dirty = true; }
         } else if (reg >= 0x60 && reg <= 0x67) {
             for (int i = 0; i < 8; ++i) { vcdHi[i] = val; vtxFmtCache[i].dirty = true; }
@@ -929,9 +973,11 @@ private:
         } else if (reg >= 0xB0 && reg <= 0xBF) {
             arrayStride[reg - 0xB0] = val;
         }
+        if (reg >= 0x50 && reg <= 0xBF) ++rawCpLayoutEpoch;
     }
 
     void HandleXFRegister(uint16_t addr, uint32_t val) {
+        if (rawSink) rawSink->OnRawXf(addr, val);
         if (addr < 0x1000) {
             xfMem[addr] = val;
             return;
@@ -977,6 +1023,9 @@ private:
     }
 
     void HandleBPRegister(uint8_t reg, uint32_t val) {
+        rawBp[reg] = val & 0x00FFFFFFu;
+        rawBpWritten[reg] = 1;
+        if (rawSink) rawSink->OnRawBp(reg, val & 0x00FFFFFFu);
         if (reg == 0x00 || (reg >= 0x06 && reg <= 0x1F) || reg == 0x20 || reg == 0x21 ||
             (reg >= 0x25 && reg <= 0x2F) || reg == 0x40 || reg == 0x41 || reg == 0x43 ||
             (reg >= 0x64 && reg <= 0xBB) || (reg >= 0xC0 && reg <= 0xFD)) {
@@ -1556,6 +1605,10 @@ private:
     void EmitDrawPrimitive(uint8_t primType, uint8_t vtxFmt, uint16_t vtxCount, const uint8_t* data) {
         const VtxFmtLayout& L = GetVtxFmtLayout(vtxFmt);
         if (L.byteSize == 0) return;
+        if (rawSink && rawSink->OnRawDraw(primType, vtxFmt, vtxCount, data,
+                                          (size_t)vtxCount * L.byteSize)) {
+            return;
+        }
         uint8_t usedTexGenLimit = 0;
         const uint8_t nTev = std::min<uint8_t>(activeTevStages, 16);
         const uint8_t nInd = std::min<uint8_t>(numIndStages, 4);
@@ -4256,6 +4309,14 @@ private:
     }
 
     void ExecuteEFBCopy(uint32_t val) {
+        if (rawSink && rawSink->OnRawEFBCopy(val)) {
+            const bool copyToXfb = ((val >> 14) & 1) != 0;
+            if (copyToXfb && xfbCopyDstAddr != 0) {
+                if (onXfbCopy) onXfbCopy(xfbCopyDstAddr, "GX_CopyDisp");
+                g_Prof.xfbCount.fetch_add(1, std::memory_order_relaxed);
+            }
+            return;
+        }
         FlushRasterBatch();
         // La copia EFB->XFB/GX_CopyTex legge efbColor: in modalita' HW prima il readback GPU.
         SyncHwToCpu();

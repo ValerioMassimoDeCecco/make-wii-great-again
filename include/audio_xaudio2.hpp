@@ -33,6 +33,7 @@ private:
     uint32_t currentBufferIndex = 0;
 
     uint32_t hostRate = 48000;
+    float lastFreqRatio = 1.0f;
     // Stato ricampionatore lineare AI -> host (tra una chiamata e l'altra)
     int32_t rsPrevL = 0, rsPrevR = 0;
     bool rsHasPrev = false;
@@ -96,6 +97,15 @@ public:
     void StreamSamples(const int16_t* samples, size_t sampleCount, uint32_t srcRate = 48000,
                        float gainL = 1.0f, float gainR = 1.0f) {
         if (!samples || sampleCount < 2) return;
+        if (sourceVoice) {
+            // In slow-mo il DMA AI produce campioni a scala*48 kHz: riproduci alla stessa
+            // frequenza per evitare underrun (isteresi per non richiamare XAudio2 ogni blocco).
+            const float target = (float)std::clamp(g_WiiTimeScale.load(std::memory_order_relaxed), 0.05, 1.0);
+            if (std::fabs(target - lastFreqRatio) > 0.03f &&
+                SUCCEEDED(sourceVoice->SetFrequencyRatio(target))) {
+                lastFreqRatio = target;
+            }
+        }
         if (srcRate == 0) srcRate = hostRate;
         if (rsSrcRate != srcRate) { rsHasPrev = false; rsPhase = 0; rsSrcRate = srcRate; }
         uint32_t step = (uint32_t)(((uint64_t)srcRate << 16) / hostRate);

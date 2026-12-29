@@ -1,0 +1,35 @@
+--- a/renderer/shaders/smoke.slang
++++ b/renderer/shaders/smoke.slang
+@@ -124,6 +124,23 @@
+     if(alphaControl != colorControl || alphaMask != colorMask) color.a = lightControl(base,channel,alphaControl,alphaMask,position,normal).a;   // equal controls and lights give the same alpha lane
+     return color;
+ }
++// WiiRecomp port fix: static input selection. Dynamic indexing of the input register array
++// (dcl_indexrange v3.xy 8 + v[r+3]) reads the wrong register on some D3D12 drivers (AMD RX 6600 tested).
++float2 texcoordSource(Input input, uint source) {
++    float2 result = float2(0.0, 0.0);
++    switch (source) {
++        case 5: result = input.texcoords[0]; break;
++        case 6: result = input.texcoords[1]; break;
++        case 7: result = input.texcoords[2]; break;
++        case 8: result = input.texcoords[3]; break;
++        case 9: result = input.texcoords[4]; break;
++        case 10: result = input.texcoords[5]; break;
++        case 11: result = input.texcoords[6]; break;
++        case 12: result = input.texcoords[7]; break;
++        default: break;
++    }
++    return result;
++}
+ // GX regular texgen (XF 0x1040+n): source row, AB11/ABC1 input, ST/STQ through the texture matrix,
+ // then the dual-texture post matrix (XF 0x1050+n, optional normalize). Q is divided per fragment.
+ float3 generateTexcoord(uint id, Input input) {
+@@ -131,7 +148,7 @@
+     float4 value = float4(0.0, 0.0, 1.0, 1.0); // shortcut: colour/binormal sources and emboss types unused by RBUE08 (CPU logs them)
+     if (source == 0) value.xyz = input.position;
+     else if (source == 1) value.xyz = input.objectNormal;
+-    else if (source >= 5 && source <= 12) value.xy = input.texcoords[source - 5];
++    else if (source >= 5 && source <= 12) value.xy = texcoordSource(input, source);
+     if ((gen & 4) == 0) value.z = 1.0;
+     float4 row0 = drawState.texRows[3 * id], row1 = drawState.texRows[3 * id + 1], row2 = drawState.texRows[3 * id + 2];
+     uint matrixId = (input.texMatrixIds[id / 4] >> ((id % 4) * 8)) & 255;   // 255: this vertex has no index for the texgen

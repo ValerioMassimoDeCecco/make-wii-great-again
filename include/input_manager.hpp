@@ -5,6 +5,11 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <xinput.h>
+#include <setupapi.h>
+#include <hidsdi.h>
+#include <hidpi.h>
+#include <atomic>
+#include <thread>
 #else
 #include "platform_compat.hpp"
 #endif
@@ -19,6 +24,8 @@
 
 #ifdef _WIN32
 #pragma comment(lib, "xinput.lib")
+#pragma comment(lib, "hid.lib")
+#pragma comment(lib, "setupapi.lib")
 #endif
 
 namespace WiiPort {
@@ -148,6 +155,116 @@ public:
         }
     }
 
+#ifdef _WIN32
+    // Controller PS5 DualSense via HID diretto (non e' un dispositivo XInput).
+    enum : uint32_t {
+        kDsA = 1u << 0, kDsB = 1u << 1, kDs1 = 1u << 2, kDs2 = 1u << 3,
+        kDsPlus = 1u << 4, kDsMinus = 1u << 5, kDsHome = 1u << 6,
+        kDsUp = 1u << 7, kDsDown = 1u << 8, kDsLeft = 1u << 9, kDsRight = 1u << 10,
+        kDsC = 1u << 11, kDsZ = 1u << 12, kDsZL = 1u << 13, kDsZR = 1u << 14,
+        kDsL = 1u << 15, kDsR = 1u << 16
+    };
+    std::atomic<uint32_t> dsButtons{0};
+    std::atomic<int16_t> dsLx{0}, dsLy{0}, dsRx{0}, dsRy{0};
+    std::atomic<uint8_t> dsL2{0}, dsR2{0};
+    std::atomic<bool> dsConnected{false};
+    std::atomic<bool> dsStarted{false};
+
+    void StartDualSenseReader() {
+        if (dsStarted.exchange(true)) return;
+        static const GUID kHidGuid = {0x4d1e55b2, 0xf16f, 0x11cf, {0x88, 0xcb, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30}};
+        std::thread([this]() {
+            for (;;) {
+                HANDLE dev = INVALID_HANDLE_VALUE;
+                HDEVINFO set = SetupDiGetClassDevsW(&kHidGuid, nullptr, nullptr,
+                                                    DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+                if (set != INVALID_HANDLE_VALUE) {
+                    SP_DEVICE_INTERFACE_DATA did{};
+                    did.cbSize = sizeof(did);
+                    for (DWORD i = 0;
+                         SetupDiEnumDeviceInterfaces(set, nullptr, &kHidGuid, i, &did); ++i) {
+                        DWORD need = 0;
+                        SetupDiGetDeviceInterfaceDetailW(set, &did, nullptr, 0, &need, nullptr);
+                        if (need == 0) continue;
+                        std::vector<uint8_t> buf(need);
+                        auto* det = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buf.data());
+                        det->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+                        if (!SetupDiGetDeviceInterfaceDetailW(set, &did, det, need, nullptr, nullptr)) continue;
+                        HANDLE h = CreateFileW(det->DevicePath, GENERIC_READ | GENERIC_WRITE,
+                                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+                        if (h == INVALID_HANDLE_VALUE) continue;
+                        HIDD_ATTRIBUTES attr{};
+                        attr.Size = sizeof(attr);
+                        bool ok = HidD_GetAttributes(h, &attr) &&
+                                  attr.VendorID == 0x054C && (attr.ProductID == 0x0CE6 || attr.ProductID == 0x0DF2);
+                        if (ok) {
+                            PHIDP_PREPARSED_DATA pp = nullptr;
+                            HIDP_CAPS caps{};
+                            if (HidD_GetPreparsedData(h, &pp) && pp) {
+                                ok = HidP_GetCaps(pp, &caps) == HIDP_STATUS_SUCCESS &&
+                                     caps.UsagePage == 0x01 && caps.Usage == 0x05;
+                                HidD_FreePreparsedData(pp);
+                            } else {
+                                ok = false;
+                            }
+                        }
+                        if (ok) { dev = h; break; }
+                        CloseHandle(h);
+                    }
+                    SetupDiDestroyDeviceInfoList(set);
+                }
+                if (dev == INVALID_HANDLE_VALUE) {
+                    Sleep(1000);
+                    continue;
+                }
+                uint8_t report[128];
+                DWORD got = 0;
+                while (ReadFile(dev, report, sizeof(report), &got, nullptr) && got >= 11) {
+                    const size_t id = report[0];
+                    if (id != 0x01) continue; // report USB 0x01 (BT 0x31 non gestito)
+                    const uint8_t dpad = report[8] & 0x0F, face = report[8] >> 4;
+                    const uint8_t b2 = report[9], b3 = report[10];
+                    uint32_t b = 0;
+                    if (face & 0x02) b |= kDsA;
+                    if (face & 0x04) b |= kDsB;
+                    if (face & 0x01) b |= kDs1;
+                    if (face & 0x08) b |= kDs2;
+                    if (dpad == 0 || dpad == 1 || dpad == 7) b |= kDsUp;
+                    if (dpad == 1 || dpad == 2 || dpad == 3) b |= kDsRight;
+                    if (dpad == 3 || dpad == 4 || dpad == 5) b |= kDsDown;
+                    if (dpad == 5 || dpad == 6 || dpad == 7) b |= kDsLeft;
+                    if (b2 & 0x01) b |= kDsC | kDsZL;
+                    if (b2 & 0x02) b |= kDsZR;
+                    if ((b2 & 0x04) || report[5] > 30) b |= kDsZ;
+                    if (report[5] > 128) b |= kDsL;
+                    if (report[6] > 128) b |= kDsR;
+                    if (b2 & 0x10) b |= kDsMinus;
+                    if (b2 & 0x20) b |= kDsPlus;
+                    if (b3 & 0x01) b |= kDsHome;
+                    dsLx.store((int16_t)(((int)report[1] - 128) * 256), std::memory_order_relaxed);
+                    dsLy.store((int16_t)((128 - (int)report[2]) * 256), std::memory_order_relaxed);
+                    dsRx.store((int16_t)(((int)report[3] - 128) * 256), std::memory_order_relaxed);
+                    dsRy.store((int16_t)((128 - (int)report[4]) * 256), std::memory_order_relaxed);
+                    dsL2.store(report[5], std::memory_order_relaxed);
+                    dsR2.store(report[6], std::memory_order_relaxed);
+                    dsButtons.store(b, std::memory_order_relaxed);
+                    dsConnected.store(true, std::memory_order_relaxed);
+                }
+                dsConnected.store(false, std::memory_order_relaxed);
+                dsButtons.store(0, std::memory_order_relaxed);
+                dsLx.store(0, std::memory_order_relaxed);
+                dsLy.store(0, std::memory_order_relaxed);
+                dsRx.store(0, std::memory_order_relaxed);
+                dsRy.store(0, std::memory_order_relaxed);
+                dsL2.store(0, std::memory_order_relaxed);
+                dsR2.store(0, std::memory_order_relaxed);
+                CloseHandle(dev);
+                Sleep(500);
+            }
+        }).detach();
+    }
+#endif
+
     static void ResetSlotInputs(VirtualWiimoteState& s) {
         s.mouseDpad = 0;
         s.btnA = s.btnB = s.btn1 = s.btn2 = false;
@@ -255,6 +372,7 @@ public:
     // Aggiorna lo stato combinando Controller Xbox (XInput 0..3), Tastiera e Mouse di Windows (slot 0)
 #ifdef _WIN32
     void Poll(HWND hwnd) {
+        StartDualSenseReader();
         // 1. Controller 0..3 via XInput
         for (uint32_t slot = 0; slot < 4u; ++slot) {
             auto& s = controllerState[slot];
@@ -422,6 +540,44 @@ public:
         if (msgMouseM || (hasFocus && mouseInside && (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0)) st.btnPlus = true;
         if (hasFocus && mouseInside && (GetAsyncKeyState(VK_XBUTTON1) & 0x8000) != 0) st.btnZ = true;
         if (hasFocus && mouseInside && (GetAsyncKeyState(VK_XBUTTON2) & 0x8000) != 0) st.btnC = true;
+
+        // 4. PS5 DualSense via HID (stesso mapping di XInput)
+        if (dsConnected.load(std::memory_order_relaxed)) {
+            const uint32_t b = dsButtons.load(std::memory_order_relaxed);
+            const uint8_t l2 = dsL2.load(std::memory_order_relaxed);
+            const uint8_t r2 = dsR2.load(std::memory_order_relaxed);
+            if (b & kDsA) st.btnA = true;
+            if (b & kDsB) st.ccBtnB = true;
+            if ((b & (kDsB | kDsZR)) || r2 > 30) st.btnB = true;
+            if (b & kDs1) { st.btn1 = true; st.btnX = true; }
+            if (b & kDs2) { st.btn2 = true; st.btnY = true; }
+            if (b & kDsPlus) st.btnPlus = true;
+            if (b & kDsMinus) st.btnMinus = true;
+            if (b & kDsHome) st.btnHome = true;
+            if (b & kDsUp) st.dpadUp = true;
+            if (b & kDsDown) st.dpadDown = true;
+            if (b & kDsLeft) st.dpadLeft = true;
+            if (b & kDsRight) st.dpadRight = true;
+
+            const float lx = NormThumb(dsLx.load(std::memory_order_relaxed));
+            const float ly = NormThumb(dsLy.load(std::memory_order_relaxed));
+            if (fabs(lx) > 0.12f) st.nunchukStickX = lx;
+            if (fabs(ly) > 0.12f) st.nunchukStickY = ly;
+
+            if (b & kDsC) st.btnC = true;
+            if (b & kDsZ) st.btnZ = true;
+            st.triggerL = std::max(st.triggerL, l2 / 255.0f);
+            st.triggerR = std::max(st.triggerR, r2 / 255.0f);
+            if (b & kDsL) st.btnL = true;
+            if (b & kDsR) st.btnR = true;
+            if (b & kDsZL) st.btnZL = true;
+            if (b & kDsZR) st.btnZR = true;
+
+            const float rx = NormThumb(dsRx.load(std::memory_order_relaxed));
+            const float ry = NormThumb(dsRy.load(std::memory_order_relaxed));
+            if (fabs(rx) > 0.15f) st.rightStickX = rx;
+            if (fabs(ry) > 0.15f) st.rightStickY = ry;
+        }
         }
 
         // Accelerometro slot 0: inclinazione dalla posizione IR (mouse/stick destro) +

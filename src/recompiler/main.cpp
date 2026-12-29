@@ -1314,7 +1314,6 @@ int RunWiiRecompiler(int argc, char* argv[]) {
         out << "    }\n";
     }
     out << "    } else {\n";
-    out << "        Log(\"[FIBER] Boot fiber ripresa: PC=\" + HexStr(g_GameContext.pc) + \" thread=\" + HexStr(g_Memory.activeGuestThread));\n";
     out << "        g_Memory.RunResumedFiberLoop(&g_GameContext);\n";
     out << "    }\n";
     out << "    Log(\"[PHASE] StartRecompiledGame: bootstrap completato, ritorno 0\");\n";

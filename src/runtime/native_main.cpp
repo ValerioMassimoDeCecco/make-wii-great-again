@@ -6,13 +6,16 @@
 #include <iostream>
 #include <fstream>
 #include <vector>
+#include <memory>
 #include <thread>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <exception>
 #include "wii_runtime.hpp"
 #include "native_renderer_d3d12.hpp"
 #include "gx_d3d12_backend.hpp"
+#include "reuc_gx_bridge.hpp"
 #include "audio_xaudio2.hpp"
 #include "input_manager.hpp"
 #include "config_manager.hpp"
@@ -34,6 +37,10 @@ using namespace WiiPort;
 
 std::atomic<bool> g_IsRunning = true;
 std::atomic<ULONGLONG> g_StmPowerDeadlineMs = 0;
+static uc::D3D12Renderer g_ReUcRenderer;
+static std::unique_ptr<ReUcGxBridge> g_ReUcBridge;
+static std::atomic<bool> g_ReUcActive{false};
+static std::atomic<uint64_t> g_ReUcResizePending{0};
 static std::atomic<uint64_t> g_AiDmaCount{0};
 static std::atomic<uint64_t> g_AiDmaSamples{0};
 static std::atomic<uint64_t> g_AiDmaNonZero{0};
@@ -48,8 +55,14 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
     switch (uMsg) {
         case WM_SIZE:
             if (wParam != SIZE_MINIMIZED) {
-                Log("[WINDOW] WM_SIZE " + std::to_string((uint32_t)LOWORD(lParam)) + "x" + std::to_string((uint32_t)HIWORD(lParam)));
-                g_Renderer.Resize((uint32_t)LOWORD(lParam), (uint32_t)HIWORD(lParam));
+                const uint32_t w = (uint32_t)LOWORD(lParam), h = (uint32_t)HIWORD(lParam);
+                Log("[WINDOW] WM_SIZE " + std::to_string(w) + "x" + std::to_string(h));
+                if (g_ReUcActive.load(std::memory_order_relaxed)) {
+                    // Il resize ReUC avviene nel main loop, fuori dal WndProc e dal mutex del bridge.
+                    g_ReUcResizePending.store((uint64_t(w) << 32) | h, std::memory_order_relaxed);
+                } else {
+                    g_Renderer.Resize(w, h);
+                }
             }
             return 0;
         case WM_ERASEBKGND:
@@ -123,16 +136,14 @@ static bool SaveXfbRaw(const uint8_t* xfb, const std::string& path, uint32_t wid
     return true;
 }
 
-static bool SaveXfbBmp(const uint8_t* xfb, const std::string& filename, uint32_t width = 640, uint32_t height = 480) {
-    if (!xfb) return false;
+// Scrive un BMP 32 bit top-down da pixel RGBA8 (R nel byte basso, come il readback D3D12).
+static bool WriteBmp32(const std::string& filename, const uint8_t* rgba, uint32_t width, uint32_t height,
+                       uint32_t rowPitch) {
+    if (!rgba || width == 0 || height == 0 || rowPitch < width * 4u) return false;
     std::ofstream out(filename, std::ios::binary);
     if (!out.is_open()) return false;
 
-    if (width < 16 || width > 720) width = 640;
-    if (height < 16 || height > 576) height = 480;
-    const uint32_t imageSize = width * height * 4;
-    const uint32_t fileSize = 54 + imageSize;
-
+    const uint32_t imageSize = width * height * 4u;
     #pragma pack(push, 1)
     struct BMPHeader {
         uint16_t bfType{0x4D42}; // "BM"
@@ -154,21 +165,42 @@ static bool SaveXfbBmp(const uint8_t* xfb, const std::string& filename, uint32_t
     } hdr;
     #pragma pack(pop)
 
-    hdr.bfSize = fileSize;
+    hdr.bfSize = 54u + imageSize;
     hdr.biWidth = (int32_t)width;
     hdr.biHeight = -(int32_t)height; // top-down
     hdr.biSizeImage = imageSize;
-
     out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
 
+    std::vector<uint8_t> row((size_t)width * 4u);
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t* s = rgba + (size_t)y * rowPitch;
+        for (uint32_t x = 0; x < width; ++x) {
+            // BMP stores BGRA, while the renderer uses RGBA.
+            row[(size_t)x * 4u + 0] = s[(size_t)x * 4u + 2];
+            row[(size_t)x * 4u + 1] = s[(size_t)x * 4u + 1];
+            row[(size_t)x * 4u + 2] = s[(size_t)x * 4u + 0];
+            row[(size_t)x * 4u + 3] = 0xFF;
+        }
+        out.write(reinterpret_cast<const char*>(row.data()), (std::streamsize)row.size());
+    }
+    return out.good();
+}
+
+static bool SaveXfbBmp(const uint8_t* xfb, const std::string& filename, uint32_t width = 640, uint32_t height = 480) {
+    if (!xfb) return false;
+    if (width < 16 || width > 720) width = 640;
+    if (height < 16 || height > 576) height = 480;
     std::vector<uint32_t> pixels((size_t)width * height);
     ConvertXfbToRgba(xfb, width, height, pixels.data(), width, false, true,
                      XfbDeinterlace::Weave, true);
-    // BMP stores BGRA, while the presenter uses RGBA.
-    for (uint32_t& p : pixels)
-        p = (p & 0xFF00FF00u) | ((p & 0xFFu) << 16) | ((p >> 16) & 0xFFu);
-    out.write(reinterpret_cast<const char*>(pixels.data()), imageSize);
-    return out.good();
+    return WriteBmp32(filename, reinterpret_cast<const uint8_t*>(pixels.data()), width, height, width * 4u);
+}
+
+static bool SaveReUcScreenshot(const std::string& filename) {
+    if (!g_ReUcBridge) return false;
+    auto pixels = g_ReUcBridge->captureOutput();
+    if (!pixels || pixels->rgba.empty() || !pixels->width || !pixels->height) return false;
+    return WriteBmp32(filename, pixels->rgba.data(), pixels->width, pixels->height, pixels->width * 4u);
 }
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
@@ -342,26 +374,64 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     Log("[WINDOW] Client area: " + std::to_string(clientW) + "x" + std::to_string(clientH));
 
     Log("[PHASE 3/9] Inizializzazione DirectX 12");
-    if (!g_Renderer.Initialize(hwnd, clientW, clientH)) {
+    const std::string gxMode = WiiPort::ResolveGxBackendMode(g_Config);
+    const bool wantReUc = WiiPort::GxBackendIsD3d12(gxMode);
+    bool reUcActive = false;
+    if (wantReUc) {
+        double scale = 1.0;
+        if (const char* envScale = std::getenv("WII_RENDER_SCALE")) {
+            char* end = nullptr;
+            const double parsed = std::strtod(envScale, &end);
+            if (!end || end == envScale || *end != '\0' || !std::isfinite(parsed)) {
+                Log("[reuc] WII_RENDER_SCALE non valido (\"" + std::string(envScale) + "\"): uso 1.0");
+            } else {
+                scale = std::clamp(parsed, 0.5, 6.0);
+            }
+        }
+        try {
+            g_ReUcRenderer.initialize(hwnd, clientW, clientH, scale, 16.0 / 9.0);
+            g_ReUcBridge = std::make_unique<ReUcGxBridge>(g_Memory.gx, g_ReUcRenderer,
+                [](const std::string& m) { Log(m); });
+            g_Memory.gx.SetRawSink(g_ReUcBridge.get());
+            g_ReUcActive.store(true, std::memory_order_release);
+            reUcActive = true;
+            Log("[reuc] Renderer ReUC D3D12 attivo (scala x" + std::to_string(g_ReUcRenderer.render_scale()) +
+                ", output " + std::to_string(clientW) + "x" + std::to_string(clientH) + ") [" + gxMode + "]");
+            if (!s_XfbDumpPath.empty()) {
+                Log("[reuc] WII_XFB_DUMP non disponibile con renderer ReUC: dump XFB grezzo ignorato");
+            }
+        } catch (const std::exception& e) {
+            Log(std::string("[reuc] Inizializzazione renderer ReUC fallita: ") + e.what());
+            if (g_ReUcBridge) {
+                {
+                    std::lock_guard lock(g_ReUcBridge->mutex());
+                    g_Memory.gx.SetRawSink(nullptr);
+                }
+                g_ReUcBridge.reset();
+            }
+            try { g_ReUcRenderer.shutdown(); } catch (...) {}
+            g_ReUcActive.store(false, std::memory_order_release);
+        }
+    }
+    if (reUcActive) {
+        // Il renderer ReUC possiede device, swapchain e presentazione; il vecchio presenter resta spento.
+    } else if (!g_Renderer.Initialize(hwnd, clientW, clientH)) {
         Log("[D3D12] Inizializzazione DirectX 12 non riuscita, prosecuzione in modalita headless.");
         Log("[MAIN] Inizializzazione DirectX 12 non riuscita, prosecuzione in modalita headless.");
     } else {
         // Backend GX su GPU: condivide il device D3D12 del presenter. Il front-end GX
         // (FIFO/XF/lighting) resta su CPU; rasterizzazione, TEV, blend/z ed EFB girano
         // in DirectX 12. Qualsiasi batch rifiutato ripiega sul rasterizzatore CPU.
-        {
-            const std::string gxMode = WiiPort::ResolveGxBackendMode(g_Config);
-            if (WiiPort::GxBackendIsD3d12(gxMode)) {
-                if (g_GxBackend.Initialize(g_Renderer.device, [](const char* m) { Log(m); })) {
-                    g_Memory.gx.hwBackend = &g_GxBackend;
-                    g_Memory.gx.hwEnabled = true;
-                    Log("[GX-D3D12] GPU Wii emulata da DirectX 12 (raster/TEV/EFB su GPU; fallback CPU per batch non supportati) [" + gxMode + "]");
-                } else {
-                    Log("[GX-D3D12] Inizializzazione backend DirectX 12 fallita: rasterizzatore CPU [" + gxMode + "]");
-                }
+        if (wantReUc) {
+            if (g_GxBackend.Initialize(g_Renderer.device, [](const char* m) { Log(m); })) {
+                g_Memory.gx.hwBackend = &g_GxBackend;
+                g_Memory.gx.hwEnabled = true;
+                Log("[GX-D3D12] GPU Wii emulata da DirectX 12 (raster/TEV/EFB su GPU; fallback CPU per batch non supportati) [" + gxMode + "]");
             } else {
-                Log(std::string("[GX] Backend GX su CPU (gx_backend=") + gxMode + ")");
+                Log("[GX-D3D12] Inizializzazione backend DirectX 12 fallita: rasterizzatore CPU [" + gxMode + "]");
             }
+        } else {
+            Log(std::string("[GX] Backend GX su CPU (gx_backend=") + gxMode + ")");
         }
         // Disegna subito il primo frame scuro per evitare qualsiasi flash bianco
         Log("[D3D12] Render primo frame scuro...");
@@ -387,21 +457,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
             if (sv != 0) ++nonzero;
             sumSq += (double)sv * (double)sv;
         }
-        const uint64_t nDma = g_AiDmaCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        g_AiDmaCount.fetch_add(1, std::memory_order_relaxed);
         g_AiDmaSamples.fetch_add(sampleCount, std::memory_order_relaxed);
         g_AiDmaNonZero.fetch_add(nonzero, std::memory_order_relaxed);
         if (peak > g_AiDmaPeak.load(std::memory_order_relaxed)) g_AiDmaPeak.store(peak, std::memory_order_relaxed);
         g_AiDmaSumSq.store(g_AiDmaSumSq.load(std::memory_order_relaxed) + sumSq, std::memory_order_relaxed);
-        if (nDma <= 4 || (nDma % 64) == 0) {
-            const double rms = sampleCount ? std::sqrt(sumSq / (double)sampleCount) : 0.0;
-            char b[256];
-            snprintf(b, sizeof(b),
-                "[AIDMA] n=%llu samples=%u rate=%u peak=%u rms=%.1f nz=%u/%u firstR=%d firstL=%d",
-                (unsigned long long)nDma, sampleCount, sampleRate, peak, rms, nonzero, sampleCount,
-                sampleCount > 0 ? (int)(int16_t)WII_BYTESWAP16((uint16_t)samples[0]) : 0,
-                sampleCount > 1 ? (int)(int16_t)WII_BYTESWAP16((uint16_t)samples[1]) : 0);
-            Log(b);
-        }
         // AI_VOL: byte basso = L, byte alto = R (0xFF = pieno). aiVol==0 non
         // scritto dal gioco: trattato come unity per non azzerare titoli/homebrew.
         float gainL = 1.0f, gainR = 1.0f;
@@ -500,7 +560,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
 
     // 3. Avvio del thread CPU (Gioco Wii Ricompilato)
     Log("[PHASE 5/9] Avvio thread CPU ricompilata");
-    std::thread gameThread([]() {
+    // Stack 16 MB: la ricorsione ospite degli script FE annida frame C++ e SmallCallStack sul thread CPU.
+    HANDLE gameThread = CreateThread(nullptr, 16 * 1024 * 1024, [](LPVOID) -> DWORD {
         Log("[NATIVE] Avvio del thread CPU ricompilata...");
         try {
             Log("[NATIVE] Chiamata StartRecompiledGame()...");
@@ -523,7 +584,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         } catch (...) {
             Log("[CRASH] Unknown exception in gameThread");
         }
-    });
+        return 0;
+    }, nullptr, 0, nullptr);
+    if (!gameThread) {
+        Log("[CRASH] CreateThread gameThread fallito");
+    }
     Log("[PHASE 5/9] Thread CPU avviato");
 
     // 4. Main Event Loop di Windows & Presenter Grafico / Input Polling
@@ -556,9 +621,30 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
+        if (g_ReUcActive.load(std::memory_order_acquire) && g_ReUcBridge) {
+            const uint64_t pending = g_ReUcResizePending.exchange(0, std::memory_order_acq_rel);
+            if (pending != 0) {
+                const uint32_t w = (uint32_t)(pending >> 32), h = (uint32_t)(pending & 0xFFFFFFFFu);
+                if (w && h) {
+                    Log("[reuc] Resize output: " + std::to_string(w) + "x" + std::to_string(h));
+                    g_ReUcBridge->resizeOutput(w, h);
+                }
+            }
+        }
 
-        // Polling Input (Xbox Controller + Mouse IR/Click + Tastiera)
-        g_Input.Poll(hwnd);
+        // Polling Input (Xbox Controller + Mouse IR/Click + Tastiera).
+        // Con WII_INPUT_SCRIPT la riga N e' lo stato del frame XFB N: il loop gira
+        // molte volte per frame, quindi lo script avanza solo su un nuovo XFB.
+        if (!WiiPort::InputManager::IsInputScriptActive()) {
+            g_Input.Poll(hwnd);
+        } else {
+            static uint64_t s_LastScriptPollSeq = ~0ULL;
+            const uint64_t scriptSeq = g_Memory.xfbSeq.load(std::memory_order_relaxed);
+            if (scriptSeq != s_LastScriptPollSeq) {
+                s_LastScriptPollSeq = scriptSeq;
+                g_Input.Poll(hwnd);
+            }
+        }
         {
             const auto& st = g_Input.controllerState[0];
             uint16_t b = 0;
@@ -677,6 +763,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         static uint64_t s_LastRenderedXfbSeq = ~0ULL;
         static uint64_t s_LastFieldSeq = 0;
         static ULONGLONG s_LastPresentTick = 0;
+        static ULONGLONG s_StartTick = GetTickCount64();
+        static ULONGLONG s_LastProfTick = s_StartTick;
+        static ULONGLONG s_LastBmpTick = s_StartTick;
         const uint64_t curXfbSeq = g_Memory.xfbSeq.load(std::memory_order_acquire);
         const ULONGLONG nowTick = GetTickCount64();
         const bool xfbChanged = (curXfbSeq != s_LastRenderedXfbSeq);
@@ -705,7 +794,26 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         const uint64_t curFieldSeq = fieldMode ? g_Memory.viFieldSeq.load(std::memory_order_acquire) : 0;
         const bool fieldChanged = fieldMode && curFieldSeq != s_LastFieldSeq;
         const bool refreshDue = WiiPort::XfbRefreshDue(nowTick, s_LastPresentTick);
-        if (g_Renderer.device && (xfbChanged || fieldChanged || g_Renderer.resizeDirty || refreshDue)) {
+        if (g_ReUcActive.load(std::memory_order_acquire)) {
+            // ReUC presenta dentro OnRawEFBCopy sul thread guest; qui restano solo catture e log.
+            if (!firstFramePresentedLogged && g_ReUcBridge) {
+                const uint64_t serial = g_ReUcBridge->lastOutputSerial();
+                if (serial != 0) {
+                    firstFramePresentedLogged = true;
+                    Log("[LOOP] Primo frame guest presentato (ReUC serial=" + std::to_string(serial) + ")");
+                }
+            }
+            if (!s_DumpFrameDone && s_DumpFrameAt != 0 && curXfbSeq >= s_DumpFrameAt) {
+                s_DumpFrameDone = true;
+                if (!s_DumpPresentPath.empty()) {
+                    if (SaveReUcScreenshot(s_DumpPresentPath))
+                        Log("[reuc] Frame " + std::to_string(s_DumpFrameAt) + " salvato su " + s_DumpPresentPath);
+                    else
+                        Log("[reuc] Cattura frame " + std::to_string(s_DumpFrameAt) + " non disponibile");
+                }
+            }
+            Sleep(1);
+        } else if (g_Renderer.device && (xfbChanged || fieldChanged || g_Renderer.resizeDirty || refreshDue)) {
             float dispAspect = g_Config.aspectRatio;
             if (dispAspect == 0.0f || (dispAspect < 0.0f && dispAspect > -1.5f)) {
                 // Presenter stile Dolphin (CalculateDrawAspectRatio):
@@ -767,9 +875,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
             Sleep(1);
         }
 
-        static ULONGLONG s_StartTick = GetTickCount64();
-        static ULONGLONG s_LastProfTick = s_StartTick;
-        static ULONGLONG s_LastBmpTick = s_StartTick;
         if (s_QuitAfterFrames != 0 && g_Prof.xfbCount.load(std::memory_order_relaxed) >= s_QuitAfterFrames) {
             Log("[LOOP] WII_QUIT_AFTER=" + std::to_string(s_QuitAfterFrames) + " frame raggiunti: uscita");
             g_IsRunning = false;
@@ -783,136 +888,97 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         }
         if ((nowTick - s_LastProfTick) >= 2000ULL) {
             s_LastProfTick = nowTick;
-            const uint8_t* xfbHost = g_Memory.GetXfbHost();
-            const uint32_t fbW = g_Memory.xfbWidth;
-            const uint32_t fbH = g_Memory.xfbHeight;
-            uint32_t nonBlackPixels = 0;
-            if (xfbHost) {
-                const size_t xfbBytes = (size_t)fbW * fbH * 2;
-                for (size_t i = 0; i + 3 < xfbBytes; i += 4) {
-                    if (xfbHost[i] != 0x10 || xfbHost[i+1] != 0x80 || xfbHost[i+2] != 0x10 || xfbHost[i+3] != 0x80) {
-                        nonBlackPixels += 2;
-                    }
-                }
+            if (g_ReUcActive.load(std::memory_order_acquire) && g_ReUcBridge) {
+                const auto st = g_ReUcBridge->stats();
+                const auto rs = g_ReUcBridge->rendererStats();
+                char lbuf[2048];
+                snprintf(lbuf, sizeof(lbuf),
+                    "[reuc] stats draws=%llu verts=%llu skipped=%llu drawErr=%llu copyErr=%llu palErr=%llu "
+                    "packets=%llu presents=%llu copies=%llu texDecodes=%llu texHits=%llu texEvict=%llu pending=%zu | "
+                    "gpu presents=%llu textures=%llu states=%llu validation=%u submit=%.2fms present=%.2fms | "
+                    "prof gxcyc=%llu wgcyc=%llu dispcyc=%llu stepcyc=%llu usgx=%llu sleep=%llu usax=%llu interp=%llu steps=%llu disp=%llu ax=%llu",
+                    (unsigned long long)st.draws, (unsigned long long)st.vertices,
+                    (unsigned long long)st.skippedPrimitives, (unsigned long long)st.drawErrors,
+                    (unsigned long long)st.copyErrors, (unsigned long long)st.paletteErrors,
+                    (unsigned long long)st.packets, (unsigned long long)st.presents,
+                    (unsigned long long)st.copies, (unsigned long long)st.textureDecodes,
+                    (unsigned long long)st.textureHits, (unsigned long long)st.textureEvictions,
+                    st.pendingDraws, (unsigned long long)rs.presentations, (unsigned long long)rs.textures,
+                    (unsigned long long)rs.state_objects, rs.validation_errors, rs.submit_ms, rs.present_ms,
+                    (unsigned long long)g_Prof.cycGxProc, (unsigned long long)g_Prof.cycWgPipe,
+                    (unsigned long long)g_Prof.cycDispStat, (unsigned long long)g_Prof.cycStep,
+                    (unsigned long long)g_Prof.usGxProcess, (unsigned long long)g_Prof.usSleepIdle,
+                    (unsigned long long)g_Prof.usAx, (unsigned long long)g_Prof.interpSteps,
+                    (unsigned long long)g_Prof.stepCalls, (unsigned long long)g_Prof.dispCalls,
+                    (unsigned long long)g_Prof.axCalls);
+                Log(lbuf);
                 if ((nowTick - s_LastBmpTick) >= 5000ULL) {
                     s_LastBmpTick = nowTick;
                     uint64_t sb0 = ProfUs();
-                    SaveXfbBmp(xfbHost, "native_screenshot.bmp", fbW, fbH);
+                    const bool saved = SaveReUcScreenshot("native_screenshot.bmp");
                     g_Prof.usSaveBmp += ProfUs() - sb0;
-                    if (const char* envPath = std::getenv("WII_SCREENSHOT_PATH")) {
-                        SaveXfbBmp(xfbHost, envPath, fbW, fbH);
+                    if (saved) {
+                        if (const char* envPath = std::getenv("WII_SCREENSHOT_PATH")) {
+                            SaveReUcScreenshot(envPath);
+                        }
+                        if (const char* shotDir = std::getenv("WII_SCREENSHOT_DIR")) {
+                            char shotPath[512];
+                            std::snprintf(shotPath, sizeof shotPath, "%s\\reuc_%03llu.bmp", shotDir,
+                                          (unsigned long long)((nowTick - s_StartTick) / 1000ULL));
+                            SaveReUcScreenshot(shotPath);
+                        }
+                    } else {
+                        static bool s_ReUcShotUnavailableLogged = false;
+                        if (!s_ReUcShotUnavailableLogged) {
+                            s_ReUcShotUnavailableLogged = true;
+                            Log("[reuc] Screenshot periodico non disponibile: nessun frame presentato");
+                        }
+                    }
+                }
+            } else {
+                const uint8_t* xfbHost = g_Memory.GetXfbHost();
+                const uint32_t fbW = g_Memory.xfbWidth;
+                const uint32_t fbH = g_Memory.xfbHeight;
+                if (xfbHost) {
+                    if ((nowTick - s_LastBmpTick) >= 5000ULL) {
+                        s_LastBmpTick = nowTick;
+                        uint64_t sb0 = ProfUs();
+                        SaveXfbBmp(xfbHost, "native_screenshot.bmp", fbW, fbH);
+                        g_Prof.usSaveBmp += ProfUs() - sb0;
+                        if (const char* envPath = std::getenv("WII_SCREENSHOT_PATH")) {
+                            SaveXfbBmp(xfbHost, envPath, fbW, fbH);
+                        }
+                        if (const char* shotDir = std::getenv("WII_SCREENSHOT_DIR")) {
+                            char shotPath[512];
+                            std::snprintf(shotPath, sizeof shotPath, "%s\\cpu_%03llu.bmp", shotDir,
+                                          (unsigned long long)((nowTick - s_StartTick) / 1000ULL));
+                            SaveXfbBmp(xfbHost, shotPath, fbW, fbH);
+                        }
                     }
                 }
             }
-            static uint64_t s_prevSteps = 0, s_prevXfb = 0, s_prevUi = 0, s_prevTris = 0, s_prevPx = 0, s_prevFl = 0, s_prevStv = 0, s_prevPsp = 0;
-            static uint64_t s_prevHits = 0, s_prevMiss = 0, s_prevSlpI = 0, s_prevGxP = 0, s_prevGxR = 0, s_prevGxT = 0, s_prevGxC = 0, s_prevUiR = 0, s_prevBmp = 0;
-            static uint64_t s_prevJitS = 0, s_prevIntS = 0, s_prevComp = 0, s_prevInv = 0, s_prevOps[64]{};
-            static uint64_t s_prevWallUs = ProfUs();
-            uint64_t nowWallUs = ProfUs();
-            double dtS = (double)(nowWallUs - s_prevWallUs) / 1000000.0;
-            uint64_t curXfbTotal = g_Prof.xfbCount.load(std::memory_order_relaxed);
-            uint64_t curStv = g_Prof.slowTevPx.load(std::memory_order_relaxed);
-            uint64_t curPsp = g_Prof.perspPx.load(std::memory_order_relaxed);
-            if (dtS > 0.001) {
-                uint32_t topOp = 0; uint64_t topCnt = 0;
-                for (uint32_t o = 0; o < 64u; ++o) {
-                    uint64_t d = g_Prof.stepOpCounts[o] - s_prevOps[o];
-                    s_prevOps[o] = g_Prof.stepOpCounts[o];
-                    if (d > topCnt) { topCnt = d; topOp = o; }
-                }
-                char pb[512];
-                snprintf(pb, sizeof(pb),
-                    "[PROF dt=%.2fs] xfb=%llu(%.1ffps) steps=%llu(jit=%llu,int=%llu,comp=%llu,inv=%llu,topOp=%u:%llu) slpI=%.1fms gxProc=%.1fms gxRast=%.1fms(fl=%llu,tri=%llu,px=%llu,sTev=%llu,psp=%llu) gxTex=%.1fms(hit=%llu,miss=%llu) gxCp=%.1fms",
-                    dtS,
-                    curXfbTotal - s_prevXfb, (double)(curXfbTotal - s_prevXfb) / dtS,
-                    g_Prof.stepCalls - s_prevSteps,
-                    g_Prof.jitSteps - s_prevJitS, g_Prof.interpSteps - s_prevIntS,
-                    g_Prof.jitCompiles - s_prevComp, g_Prof.jitInvals - s_prevInv, topOp, topCnt,
-                    (double)(g_Prof.usSleepIdle - s_prevSlpI) / 1000.0,
-                    (double)(g_Prof.usGxProcess - s_prevGxP) / 1000.0,
-                    (double)(g_Prof.usGxRaster - s_prevGxR) / 1000.0,
-                    g_Prof.gxFlushes - s_prevFl, g_Prof.triCount - s_prevTris, g_Prof.pxCount - s_prevPx,
-                    curStv - s_prevStv, curPsp - s_prevPsp,
-                    (double)(g_Prof.usGxTex - s_prevGxT) / 1000.0,
-                    g_Prof.texHits - s_prevHits, g_Prof.texMisses - s_prevMiss,
-                    (double)(g_Prof.usGxCopy - s_prevGxC) / 1000.0);
-                Log(pb);
-                static uint64_t pWg=0,pWgC=0,pSt=0,pJit=0,pAx=0,pAxC=0,pIrq=0,pDsp=0,pDspL=0,pRPar=0,pRMain=0,pRSeq=0,pFPar=0,pFSeq=0,pPeB[4]{},pPeT[4]{},pTgT=0,pTgB=0,pXo31[1024]{},pXo63[1024]{};
-                uint32_t tx31=0, tx63=0; uint64_t xc31=0, xc63=0;
-                for (uint32_t x=0; x<1024u; ++x) {
-                    uint64_t d31 = g_Prof.xo31Counts[x]-pXo31[x]; pXo31[x]=g_Prof.xo31Counts[x]; if (d31>xc31) { xc31=d31; tx31=x; }
-                    uint64_t d63 = g_Prof.xo63Counts[x]-pXo63[x]; pXo63[x]=g_Prof.xo63Counts[x]; if (d63>xc63) { xc63=d63; tx63=x; }
-                }
-                char pb2[512];
-                snprintf(pb2, sizeof(pb2),
-                    "[PROF2] jitRaw=%.1fms wg=%.1fms(%llu) step=%.1fms(x31=%u:%llu,x63=%u:%llu) ax=%.1fms(%llu) irqP=%.1fms disp=%llu/%llu ui=%.1fms(%llu) | par=%.1fms(main=%.1fms,fl=%llu) seq=%.1fms(fl=%llu) peTri=%llu/%llu/%llu/%llu pePx=%lluM/%lluM/%lluM/%lluM tg=%llu(%lluM)",
-                    (double)(g_Prof.usJitRaw-pJit)/1000.0,
-                    (double)(g_Prof.usWgPipe-pWg)/1000.0, g_Prof.wgCalls-pWgC,
-                    (double)(g_Prof.usStep-pSt)/1000.0, tx31, xc31, tx63, xc63,
-                    (double)(g_Prof.usAx-pAx)/1000.0, g_Prof.axCalls-pAxC,
-                    (double)(g_Prof.usIrqPoll-pIrq)/1000.0,
-                    g_Prof.dispCalls-pDsp, g_Prof.dispLoopCalls-pDspL,
-                    (double)(g_Prof.usUiRender-s_prevUiR)/1000.0, g_Prof.uiFrames-s_prevUi,
-                    (double)(g_Prof.usRastPar-pRPar)/1000.0, (double)(g_Prof.usRastMainWork-pRMain)/1000.0, g_Prof.flPar-pFPar,
-                    (double)(g_Prof.usRastSeq-pRSeq)/1000.0, g_Prof.flSeq-pFSeq,
-                    g_Prof.peTriCnt[0]-pPeT[0], g_Prof.peTriCnt[1]-pPeT[1], g_Prof.peTriCnt[2]-pPeT[2], g_Prof.peTriCnt[3]-pPeT[3],
-                    (g_Prof.peBboxPx[0]-pPeB[0])/1000000ULL, (g_Prof.peBboxPx[1]-pPeB[1])/1000000ULL, (g_Prof.peBboxPx[2]-pPeB[2])/1000000ULL, (g_Prof.peBboxPx[3]-pPeB[3])/1000000ULL,
-                    g_Prof.tevGenTri-pTgT, (g_Prof.tevGenBbox-pTgB)/1000000ULL);
-                Log(pb2);
-                pWg=g_Prof.usWgPipe; pWgC=g_Prof.wgCalls; pSt=g_Prof.usStep; pJit=g_Prof.usJitRaw;
-                pAx=g_Prof.usAx; pAxC=g_Prof.axCalls; pIrq=g_Prof.usIrqPoll; pDsp=g_Prof.dispCalls; pDspL=g_Prof.dispLoopCalls;
-                pRPar=g_Prof.usRastPar; pRMain=g_Prof.usRastMainWork; pRSeq=g_Prof.usRastSeq; pFPar=g_Prof.flPar; pFSeq=g_Prof.flSeq;
-                for(int i=0;i<4;++i){pPeB[i]=g_Prof.peBboxPx[i]; pPeT[i]=g_Prof.peTriCnt[i];}
-                pTgT=g_Prof.tevGenTri; pTgB=g_Prof.tevGenBbox;
-                static uint64_t pTsc = ProfCyc(), pCGx=0, pCWg=0, pCJit=0, pCDsp=0, pCStep=0;
-                uint64_t curTsc = ProfCyc();
-                double dTsc = (double)std::max<uint64_t>(1ULL, curTsc - pTsc);
-                uint64_t dCGx = g_Prof.cycGxProc - pCGx, dCWg = g_Prof.cycWgPipe - pCWg;
-                uint64_t dCJit = g_Prof.cycJit - pCJit, dCDsp = g_Prof.cycDispStat - pCDsp, dCStep = g_Prof.cycStep - pCStep;
-                uint64_t known = dCGx + dCWg + dCJit + dCDsp + dCStep;
-                double remPct = (dTsc > (double)known) ? (100.0 * (dTsc - (double)known) / dTsc) : 0.0;
-                char pb3[256];
-                snprintf(pb3, sizeof(pb3), "[PROF3] cpu%%: gx=%.1f%% wg=%.1f%% jitPure=%.1f%% dispStatic=%.1f%% step=%.1f%% topStatic=%.1f%%",
-                    100.0 * dCGx / dTsc, 100.0 * dCWg / dTsc, 100.0 * dCJit / dTsc,
-                    100.0 * dCDsp / dTsc, 100.0 * dCStep / dTsc, remPct);
-                Log(pb3);
-                pTsc = curTsc; pCGx = g_Prof.cycGxProc; pCWg = g_Prof.cycWgPipe;
-                pCJit = g_Prof.cycJit; pCDsp = g_Prof.cycDispStat; pCStep = g_Prof.cycStep;
-                s_prevXfb = curXfbTotal; s_prevUi = g_Prof.uiFrames; s_prevSteps = g_Prof.stepCalls;
-                s_prevJitS = g_Prof.jitSteps; s_prevIntS = g_Prof.interpSteps; s_prevComp = g_Prof.jitCompiles; s_prevInv = g_Prof.jitInvals;
-                s_prevFl = g_Prof.gxFlushes; s_prevStv = curStv; s_prevPsp = curPsp;
-                s_prevSlpI = g_Prof.usSleepIdle; s_prevGxP = g_Prof.usGxProcess; s_prevGxR = g_Prof.usGxRaster;
-                s_prevTris = g_Prof.triCount; s_prevPx = g_Prof.pxCount; s_prevGxT = g_Prof.usGxTex;
-                s_prevHits = g_Prof.texHits; s_prevMiss = g_Prof.texMisses; s_prevGxC = g_Prof.usGxCopy;
-                s_prevUiR = g_Prof.usUiRender; s_prevBmp = g_Prof.usSaveBmp;
-                s_prevWallUs = nowWallUs;
-            }
-            uint32_t curTh = g_Memory.Read32(0x800000E4u);
-            auto WalkStack = [&](uint32_t sp) {
-                std::string stk;
-                for (int f = 0; f < 10 && sp >= 0x80004000u && sp < 0x93400000u; ++f) {
-                    if (sp >= 0x81800000u && sp < 0x90000000u) break;
-                    uint32_t nextSp = g_Memory.Read32(sp);
-                    uint32_t retLr  = ((nextSp >= 0x80004000u && nextSp < 0x81800000u) || (nextSp >= 0x90000000u && nextSp < 0x93400000u)) ? g_Memory.Read32(nextSp + 4u) : 0u;
-                    stk += "->" + HexStr(retLr);
-                    if (nextSp <= sp) break;
-                    sp = nextSp;
-                }
-                return stk;
-            };
-            Log("[HEARTBEAT] PC=" + HexStr(g_GameContext.pc) + " LR=" + HexStr(g_GameContext.lr) +
-                " r3=" + HexStr(g_GameContext.r[3]) + " FB=" + HexStr(g_Memory.currentFramebufferAddress) +
-                " nonBlack=" + std::to_string(nonBlackPixels) + " curTh=" + HexStr(curTh) +
-                " vq=" + HexStr(g_Memory.Read32(0x801B5834u)) +
-                " rc=" + HexStr(g_Memory.Read32(0x801B583Cu)) +
-                " qu=" + HexStr(g_Memory.Read32(0x801B57F0u)) + ":" + HexStr(g_Memory.Read32(0x801B57F4u)) +
-                " fifoSz=" + std::to_string(g_Memory.gx.fifoStream.size() - g_Memory.gx.fifoReadPos) +
-                " peSr=" + HexStr(g_Memory.gx.peStatus) + " stack=" + WalkStack(g_GameContext.r[1]));
         }
     }
 
     Log("[PHASE 7/9] Uscita dal main loop");
-    if (g_Memory.GetXfbHost()) {
+    if (g_ReUcActive.load(std::memory_order_acquire) && g_ReUcBridge) {
+        Log("[LOOP] Salvataggio screenshot finale (ReUC)...");
+        if (SaveReUcScreenshot("native_screenshot.bmp")) {
+            const char* envPath = std::getenv("WII_SCREENSHOT_PATH");
+            if (envPath) {
+                SaveReUcScreenshot(envPath);
+            }
+        } else {
+            Log("[LOOP] Nessun frame ReUC disponibile: screenshot finale saltato");
+        }
+        {
+            // Stacca il sink prima del detach del thread guest; renderer/bridge restano vivi fino a _Exit.
+            std::lock_guard lock(g_ReUcBridge->mutex());
+            g_Memory.gx.SetRawSink(nullptr);
+        }
+        g_ReUcActive.store(false, std::memory_order_release);
+        // Non distruggere g_ReUcBridge/g_ReUcRenderer qui: il thread guest puo' essere ancora attivo.
+    } else if (g_Memory.GetXfbHost()) {
         Log("[LOOP] Salvataggio screenshot finale...");
         const uint32_t fbW = g_Memory.xfbWidth;
         const uint32_t fbH = g_Memory.xfbHeight;
@@ -925,36 +991,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         Log("[LOOP] Nessun XFB disponibile: screenshot finale saltato");
     }
 
-    if (gameThread.joinable()) {
+    if (gameThread) {
         Log("[PHASE 8/9] Rilascio thread CPU (detach)");
-        gameThread.detach(); // Termina in sicurezza via _Exit senza distruggere g_Memory sotto il thread CPU
+        CloseHandle(gameThread); // Il thread termina via _Exit senza distruggere g_Memory sotto il thread CPU
     }
 
     Log("[PHASE 8/9] Arresto input...");
     g_Input.Shutdown();
     Log("[INPUT] Input arrestato");
-    {
-        const uint64_t aiN = g_AiDmaCount.load(std::memory_order_relaxed);
-        const uint64_t aiS = g_AiDmaSamples.load(std::memory_order_relaxed);
-        const uint64_t aiNz = g_AiDmaNonZero.load(std::memory_order_relaxed);
-        const uint64_t aiPk = g_AiDmaPeak.load(std::memory_order_relaxed);
-        const double aiSq = g_AiDmaSumSq.load(std::memory_order_relaxed);
-        const double aiRms = aiS ? std::sqrt(aiSq / (double)aiS) : 0.0;
-        Log("[DSPSTAT] bootSync=" + std::to_string(g_Memory.dspBootSyncCount) +
-            " initTok=" + std::to_string(g_Memory.dspInitTokenCount) +
-            " axResume=" + std::to_string(g_Memory.dspResumeCount) +
-            " asndCmd=" + std::to_string(g_Memory.dspAsndCmdCount) +
-            " replyDeliv=" + std::to_string(g_Memory.dspReplyDeliveredCount) +
-            " csr=" + HexStr(g_Memory.dspCsr) +
-            " asndMode=" + std::to_string(g_Memory.dspAsndMode ? 1 : 0) +
-            " repliesPending=" + std::to_string(g_Memory.dspAsndReplies.size()) +
-            " outMails=" + std::to_string(g_Memory.dspOutMails.size()) +
-            " aiDma=" + std::to_string(aiN) +
-            " aiSamples=" + std::to_string(aiS) +
-            " aiNz=" + std::to_string(aiNz) +
-            " aiPeak=" + std::to_string(aiPk) +
-            " aiRms=" + std::to_string(aiRms));
-    }
     Log("[PHASE 8/9] Arresto audio...");
     g_Audio.Shutdown();
     Log("[PHASE 9/9] Chiusura completata con successo.");

@@ -9,6 +9,7 @@
 #include "dol_loader.hpp"
 #include "ppc_bitops.hpp"
 #include "ppc_compat.hpp"
+#include "ppc_fpu.hpp"
 #include "mod_engine.hpp"
 
 namespace WiiPort {
@@ -116,7 +117,7 @@ public:
                         bool isEntry = ((firstInstr & 0xFFFF0000) == 0x94210000) || // stwu r1, -frame(r1)
                                        (firstInstr == 0x4E800020) ||                 // blr (empty virtual method)
                                        (firstInstr == 0x7C0802A6) ||                 // mflr r0
-                                       (op == 18);                                   // trampoline branch
+                                       (op == 18 && (firstInstr & 1) == 0);          // trampoline b (LK=0), not bl
                         // Riconosci anche funzioni foglia usate come callback (terminano presto con blr senza stwu)
                         if (!isEntry) {
                             uint32_t w = 0;
@@ -200,7 +201,7 @@ public:
                 bool isEntry = ((firstInstr & 0xFFFF0000u) == 0x94210000u) ||
                                (firstInstr == 0x4E800020u) ||
                                (firstInstr == 0x7C0802A6u) ||
-                               (fop == 18);
+                               (fop == 18 && (firstInstr & 1) == 0);
                 if (!isEntry) {
                     uint32_t w = 0;
                     for (uint32_t k = 0; k < 32 && ptr + k * 4 < tgtSecEnd && dol.ReadInstruction(ptr + k * 4, w); ++k) {
@@ -531,10 +532,9 @@ public:
         // allora in assembly si tratta di un fallthrough naturale verso la funzione successiva!
         if (termPc == 0 && nextFuncAddr != 0 && dol.IsCodeAddress(nextFuncAddr)) {
             uint32_t lastOp = (lastInstr >> 26) & 0x3F;
-            // Considera terminatore anche bl (op 18 con LK=1): funzioni come Func_0x800A5CCC
-            // finiscono con una chiamata a __PPCContextJump e non devono cadere nella funzione
-            // successiva (nessuna chiamata bogus a Func_0x800A5D08).
-            bool isTerminator = (lastInstr == 0x4E800020) || (lastInstr == 0x4E800420) || (lastInstr == 0x4C000064) || (lastOp == 18) || (lastInstr == 0x7FE00008);
+            // Solo b incondizionato/ritorni terminano: bl ritorna a pc+4, che qui coincide
+            // con la funzione successiva scoperta (es. blocco case che cade nell'epilogo).
+            bool isTerminator = (lastInstr == 0x4E800020) || (lastInstr == 0x4E800420) || (lastInstr == 0x4C000064) || (lastOp == 18 && !(lastInstr & 1)) || (lastInstr == 0x7FE00008);
             if (!isTerminator) {
                 if (isLongjmpFn) {
                     out << "    throw WiiPort::PPCLongJmpException{ctx->lr};\n";
@@ -567,6 +567,9 @@ private:
 
     std::string LiftInstruction(uint32_t instr, uint32_t pc, const std::set<uint32_t>& internalLabels, bool inRfiCaller = false) {
         ++diagnostics.instructions;
+        if (PPC_IsInvalidEncoding(instr)) {
+            return "if (PPC_ProgramException(ctx, PPC_PROGRAM_ILLEGAL, " + HexStr(pc) + ")) return;";
+        }
         uint32_t op = (instr >> 26) & 0x3F;
         uint32_t rD = (instr >> 21) & 0x1F;
         uint32_t rA = (instr >> 16) & 0x1F;
@@ -586,7 +589,7 @@ private:
             }
             case 3: { // twi
                 uint32_t to = (instr >> 21) & 0x1F;
-                s = "if (PPC_CheckTrap(" + std::to_string(to) + ", (int32_t)" + RStr(rA) + ", " + std::to_string((int32_t)simm) + ")) return;";
+                s = "if (PPC_Trap(ctx, " + std::to_string(to) + ", (int32_t)" + RStr(rA) + ", " + std::to_string((int32_t)simm) + ", " + HexStr(pc) + ")) return;";
                 break;
             }
             case 4: { // paired-single arithmetic, merge, and indexed psq ops
@@ -603,25 +606,25 @@ private:
                     uint32_t gqrIdx = (instr >> 7) & 7;
                     std::string ea = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
                     if (xo6 == 38) {
-                        s = "{ uint32_t ea = " + ea + "; DequantizeLoad(ctx, " + std::to_string(fD) + ", ea, " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + "); " + RStr(rA) + " = ea; }";
+                        s = "{ uint32_t ea = " + ea + "; if (DequantizeLoad(ctx, " + std::to_string(fD) + ", ea, " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ", true, " + HexStr(pc) + ")) return; " + RStr(rA) + " = ea; }";
                     } else {
-                        s = "DequantizeLoad(ctx, " + std::to_string(fD) + ", " + ea + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ");";
+                        s = "if (DequantizeLoad(ctx, " + std::to_string(fD) + ", " + ea + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ", true, " + HexStr(pc) + ")) return;";
                     }
                 } else if (xo6 == 7 || xo6 == 39) { // psq_stx / psq_stux
                     bool w = (instr >> 10) & 1;
                     uint32_t gqrIdx = (instr >> 7) & 7;
                     std::string ea = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
                     if (xo6 == 39) {
-                        s = "{ uint32_t ea = " + ea + "; QuantizeStore(ctx, " + std::to_string(fD) + ", ea, " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + "); " + RStr(rA) + " = ea; }";
+                        s = "{ uint32_t ea = " + ea + "; if (QuantizeStore(ctx, " + std::to_string(fD) + ", ea, " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ", true, " + HexStr(pc) + ")) return; " + RStr(rA) + " = ea; }";
                     } else {
-                        s = "QuantizeStore(ctx, " + std::to_string(fD) + ", " + ea + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ");";
+                        s = "if (QuantizeStore(ctx, " + std::to_string(fD) + ", " + ea + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ", true, " + HexStr(pc) + ")) return;";
                     }
                 } else if (xo10 == 0 || xo10 == 32) { // ps_cmpu0 / ps_cmpo0
                     uint32_t crfD = (instr >> 23) & 7;
-                    s = "{ float a = " + FStr(fA) + ".ps[0], b = " + FStr(fB) + ".ps[0]; uint32_t c = (a < b) ? 8 : ((a > b) ? 4 : ((a == b) ? 2 : 1)); ctx->SetCRField(" + std::to_string(crfD) + ", c); }";
+                    s = "PPC_FpCompare(ctx, " + std::to_string(crfD) + ", (double)" + FStr(fA) + ".ps[0], (double)" + FStr(fB) + ".ps[0], " + (xo10 == 32 ? "true" : "false") + ");";
                 } else if (xo10 == 64 || xo10 == 96) { // ps_cmpu1 / ps_cmpo1
                     uint32_t crfD = (instr >> 23) & 7;
-                    s = "{ float a = " + FStr(fA) + ".ps[1], b = " + FStr(fB) + ".ps[1]; uint32_t c = (a < b) ? 8 : ((a > b) ? 4 : ((a == b) ? 2 : 1)); ctx->SetCRField(" + std::to_string(crfD) + ", c); }";
+                    s = "PPC_FpCompare(ctx, " + std::to_string(crfD) + ", (double)" + FStr(fA) + ".ps[1], (double)" + FStr(fB) + ".ps[1], " + (xo10 == 96 ? "true" : "false") + ");";
                 } else if (xo10 == 72) { // ps_mr
                     s = FStr(fD) + " = " + FStr(fB) + ";";
                     if (rc) s += " UpdateCR1(ctx);";
@@ -648,58 +651,58 @@ private:
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo10 == 1014) { // dcbz_l
                     std::string ea = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
-                    s = "PPC_Dcbz(" + ea + ");";
+                    s = "PPC_DcbzL(ctx, " + ea + ", " + HexStr(pc) + "); if (g_Memory.ShouldUnwindRfi(ctx)) return;";
                 // A-form (5-bit XO)
                 } else if (xo5 == 10) { // ps_sum0
-                    s = "{ float p0 = " + FStr(fA) + ".ps[0] + " + FStr(fB) + ".ps[1]; float p1 = " + FStr(fC) + ".ps[1]; " + FStr(fD) + ".ps[0] = p0; " + FStr(fD) + ".ps[1] = p1; " + FStr(fD) + ".d = (double)p0; }";
+                    s = "PPC_FpPsSum(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], false);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 11) { // ps_sum1
-                    s = "{ float p0 = " + FStr(fC) + ".ps[0]; float p1 = " + FStr(fA) + ".ps[0] + " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".ps[0] = p0; " + FStr(fD) + ".ps[1] = p1; " + FStr(fD) + ".d = (double)p0; }";
+                    s = "PPC_FpPsSum(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], true);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 12) { // ps_muls0
-                    s = "{ float s0 = " + FStr(fC) + ".ps[0]; " + FStr(fD) + ".ps[0] = " + FStr(fA) + ".ps[0] * s0; " + FStr(fD) + ".ps[1] = " + FStr(fA) + ".ps[1] * s0; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMuls(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], false);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 13) { // ps_muls1
-                    s = "{ float s1 = " + FStr(fC) + ".ps[1]; " + FStr(fD) + ".ps[0] = " + FStr(fA) + ".ps[0] * s1; " + FStr(fD) + ".ps[1] = " + FStr(fA) + ".ps[1] * s1; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMuls(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], true);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 14) { // ps_madds0
-                    s = "{ float s0 = " + FStr(fC) + ".ps[0]; " + FStr(fD) + ".ps[0] = (" + FStr(fA) + ".ps[0] * s0) + " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = (" + FStr(fA) + ".ps[1] * s0) + " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMadds(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], false);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 15) { // ps_madds1
-                    s = "{ float s1 = " + FStr(fC) + ".ps[1]; " + FStr(fD) + ".ps[0] = (" + FStr(fA) + ".ps[0] * s1) + " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = (" + FStr(fA) + ".ps[1] * s1) + " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMadds(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], true);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 18) { // ps_div
-                    s = "{ " + FStr(fD) + ".ps[0] = " + FStr(fA) + ".ps[0] / " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = " + FStr(fA) + ".ps[1] / " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsBinary(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], PPC_FP_DIV);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 20) { // ps_sub
-                    s = "{ " + FStr(fD) + ".ps[0] = " + FStr(fA) + ".ps[0] - " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = " + FStr(fA) + ".ps[1] - " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsBinary(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], PPC_FP_SUB);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 21) { // ps_add
-                    s = "{ " + FStr(fD) + ".ps[0] = " + FStr(fA) + ".ps[0] + " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = " + FStr(fA) + ".ps[1] + " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsBinary(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], PPC_FP_ADD);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 23) { // ps_sel
-                    s = "{ " + FStr(fD) + ".ps[0] = (" + FStr(fA) + ".ps[0] >= 0.0f) ? " + FStr(fC) + ".ps[0] : " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = (" + FStr(fA) + ".ps[1] >= 0.0f) ? " + FStr(fC) + ".ps[1] : " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "{ float p0 = (" + FStr(fA) + ".ps[0] >= 0.0f || std::isnan(" + FStr(fA) + ".ps[0])) ? " + FStr(fC) + ".ps[0] : " + FStr(fB) + ".ps[0]; float p1 = (" + FStr(fA) + ".ps[1] >= 0.0f || std::isnan(" + FStr(fA) + ".ps[1])) ? " + FStr(fC) + ".ps[1] : " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".ps[0] = p0; " + FStr(fD) + ".ps[1] = p1; " + FStr(fD) + ".d = (double)p0; }";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 24) { // ps_res
-                    s = "{ " + FStr(fD) + ".ps[0] = 1.0f / " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = 1.0f / " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsRes(ctx, " + std::to_string(fD) + ", " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1]);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 25) { // ps_mul
-                    s = "{ " + FStr(fD) + ".ps[0] = " + FStr(fA) + ".ps[0] * " + FStr(fC) + ".ps[0]; " + FStr(fD) + ".ps[1] = " + FStr(fA) + ".ps[1] * " + FStr(fC) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMul(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1]);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 26) { // ps_rsqrte
-                    s = "{ " + FStr(fD) + ".ps[0] = 1.0f / std::sqrt(" + FStr(fB) + ".ps[0]); " + FStr(fD) + ".ps[1] = 1.0f / std::sqrt(" + FStr(fB) + ".ps[1]); " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsRsqrte(ctx, " + std::to_string(fD) + ", " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1]);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 28) { // ps_msub
-                    s = "{ " + FStr(fD) + ".ps[0] = (" + FStr(fA) + ".ps[0] * " + FStr(fC) + ".ps[0]) - " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = (" + FStr(fA) + ".ps[1] * " + FStr(fC) + ".ps[1]) - " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMadd(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], true, false);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 29) { // ps_madd
-                    s = "{ " + FStr(fD) + ".ps[0] = (" + FStr(fA) + ".ps[0] * " + FStr(fC) + ".ps[0]) + " + FStr(fB) + ".ps[0]; " + FStr(fD) + ".ps[1] = (" + FStr(fA) + ".ps[1] * " + FStr(fC) + ".ps[1]) + " + FStr(fB) + ".ps[1]; " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMadd(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], false, false);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 30) { // ps_nmsub
-                    s = "{ " + FStr(fD) + ".ps[0] = -((" + FStr(fA) + ".ps[0] * " + FStr(fC) + ".ps[0]) - " + FStr(fB) + ".ps[0]); " + FStr(fD) + ".ps[1] = -((" + FStr(fA) + ".ps[1] * " + FStr(fC) + ".ps[1]) - " + FStr(fB) + ".ps[1]); " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMadd(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], true, true);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else if (xo5 == 31) { // ps_nmadd
-                    s = "{ " + FStr(fD) + ".ps[0] = -((" + FStr(fA) + ".ps[0] * " + FStr(fC) + ".ps[0]) + " + FStr(fB) + ".ps[0]); " + FStr(fD) + ".ps[1] = -((" + FStr(fA) + ".ps[1] * " + FStr(fC) + ".ps[1]) + " + FStr(fB) + ".ps[1]); " + FStr(fD) + ".d = (double)" + FStr(fD) + ".ps[0]; }";
+                    s = "PPC_FpPsMadd(ctx, " + std::to_string(fD) + ", " + FStr(fA) + ".ps[0], " + FStr(fA) + ".ps[1], " + FStr(fB) + ".ps[0], " + FStr(fB) + ".ps[1], " + FStr(fC) + ".ps[0], " + FStr(fC) + ".ps[1], false, true);";
                     if (rc) s += " UpdateCR1(ctx);";
                 } else {
                     RecordUnsupported("Op4 XO " + std::to_string(xo10) + " (xo5 " + std::to_string(xo5) + ")");
@@ -769,7 +772,7 @@ private:
                 break;
             }
             case 7: { // mulli
-                s = RStr(rD) + " = (uint32_t)((int32_t)" + RStr(rA) + " * " + std::to_string((int32_t)simm) + ");";
+                s = RStr(rD) + " = (uint32_t)((int64_t)(int32_t)" + RStr(rA) + " * (int64_t)(int32_t)" + std::to_string((int32_t)simm) + ");";
                 break;
             }
             case 8: { // subfic (aggiorna XER[CA])
@@ -862,20 +865,16 @@ private:
                 s = "{ uint16_t val = (uint16_t)" + RStr(rD) + "; " + RStr(rA) + " += " + std::to_string((int32_t)simm) + "; g_Memory.Write16(" + RStr(rA) + ", val); }";
                 break;
             }
-            case 46: { // lmw
-                s = "";
+            case 46: case 47: { // lmw / stmw: base calcolata una volta, poi word sequenziali
+                std::string base = (rA == 0) ? "0u" : RStr(rA);
+                s = "{ uint32_t ea = " + base + " + (int32_t)" + std::to_string((int32_t)simm) + "; ";
                 for (uint32_t reg = rD; reg < 32; ++reg) {
-                    std::string addr = (rA == 0) ? std::to_string((int32_t)simm + (reg - rD) * 4) : (RStr(rA) + " + " + std::to_string((int32_t)simm + (reg - rD) * 4));
-                    s += RStr(reg) + " = g_Memory.Read32(" + addr + "); ";
+                    uint32_t off = (reg - rD) * 4;
+                    std::string addr = (off == 0) ? "ea" : ("ea + " + std::to_string(off));
+                    if (op == 46) s += RStr(reg) + " = g_Memory.Read32(" + addr + "); ";
+                    else s += "g_Memory.Write32(" + addr + ", " + RStr(reg) + "); ";
                 }
-                break;
-            }
-            case 47: { // stmw
-                s = "";
-                for (uint32_t reg = rD; reg < 32; ++reg) {
-                    std::string addr = (rA == 0) ? std::to_string((int32_t)simm + (reg - rD) * 4) : (RStr(rA) + " + " + std::to_string((int32_t)simm + (reg - rD) * 4));
-                    s += "g_Memory.Write32(" + addr + ", " + RStr(reg) + "); ";
-                }
+                s += "}";
                 break;
             }
             case 48: { // lfs
@@ -920,7 +919,7 @@ private:
                 int16_t d = (int16_t)(instr & 0xFFF);
                 if (d & 0x800) d |= 0xF000;
                 std::string addr = (rA == 0) ? std::to_string((int32_t)d) : (RStr(rA) + " + " + std::to_string((int32_t)d));
-                s = "DequantizeLoad(ctx, " + std::to_string(rD) + ", " + addr + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ");";
+                s = "if (DequantizeLoad(ctx, " + std::to_string(rD) + ", " + addr + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ", false, " + HexStr(pc) + ")) return;";
                 break;
             }
             case 57: { // psq_lu
@@ -928,7 +927,7 @@ private:
                 uint32_t gqrIdx = (instr >> 12) & 7;
                 int16_t d = (int16_t)(instr & 0xFFF);
                 if (d & 0x800) d |= 0xF000;
-                s = "{ " + RStr(rA) + " += " + std::to_string((int32_t)d) + "; DequantizeLoad(ctx, " + std::to_string(rD) + ", " + RStr(rA) + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + "); }";
+                s = "{ uint32_t ea = " + RStr(rA) + " + " + std::to_string((int32_t)d) + "; if (DequantizeLoad(ctx, " + std::to_string(rD) + ", ea, " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ", false, " + HexStr(pc) + ")) return; " + RStr(rA) + " = ea; }";
                 break;
             }
             case 60: { // psq_st
@@ -937,7 +936,7 @@ private:
                 int16_t d = (int16_t)(instr & 0xFFF);
                 if (d & 0x800) d |= 0xF000;
                 std::string addr = (rA == 0) ? std::to_string((int32_t)d) : (RStr(rA) + " + " + std::to_string((int32_t)d));
-                s = "QuantizeStore(ctx, " + std::to_string(rD) + ", " + addr + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ");";
+                s = "if (QuantizeStore(ctx, " + std::to_string(rD) + ", " + addr + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ", false, " + HexStr(pc) + ")) return;";
                 break;
             }
             case 61: { // psq_stu
@@ -945,7 +944,7 @@ private:
                 uint32_t gqrIdx = (instr >> 12) & 7;
                 int16_t d = (int16_t)(instr & 0xFFF);
                 if (d & 0x800) d |= 0xF000;
-                s = "{ " + RStr(rA) + " += " + std::to_string((int32_t)d) + "; QuantizeStore(ctx, " + std::to_string(rD) + ", " + RStr(rA) + ", " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + "); }";
+                s = "{ uint32_t ea = " + RStr(rA) + " + " + std::to_string((int32_t)d) + "; if (QuantizeStore(ctx, " + std::to_string(rD) + ", ea, " + (w ? "true" : "false") + ", " + std::to_string(gqrIdx) + ", false, " + HexStr(pc) + ")) return; " + RStr(rA) + " = ea; }";
                 break;
             }
             case 18: { // b, bl, ba, bla
@@ -1001,7 +1000,7 @@ private:
 
                 std::stringstream ss;
                 if (!unconditional) {
-                    ss << "if (EvaluateCondition(ctx, " << bo << ", " << bi << ")) ";
+                    ss << "ctx->pc = " << HexStr(pc) << "; if (EvaluateCondition(ctx, " << bo << ", " << bi << ")) ";
                 }
 
                 if (lk) {
@@ -1039,15 +1038,15 @@ private:
                     if (lk) {
                         std::stringstream ss;
                         if ((bo & 0x14) != 0x14) {
-                            ss << "if (EvaluateCondition(ctx, " << bo << ", " << bi << ")) ";
+                            ss << "ctx->pc = " << HexStr(pc) << "; if (EvaluateCondition(ctx, " << bo << ", " << bi << ")) ";
                         }
-                        ss << "{ uint32_t target = ctx->lr; ctx->lr = " << HexStr(pc + 4) << "; g_Memory.DispatchIndirectBranch(ctx, target);" << (inRfiCaller ? " if (g_Memory.ShouldUnwindRfi(ctx)) return;" : "") << " }";
+                        ss << "{ uint32_t target = ctx->lr & ~3u; ctx->lr = " << HexStr(pc + 4) << "; g_Memory.DispatchIndirectBranch(ctx, target);" << (inRfiCaller ? " if (g_Memory.ShouldUnwindRfi(ctx)) return;" : "") << " }";
                         s = ss.str();
                     } else {
                         if ((bo & 0x14) == 0x14) {
                             s = "return;";
                         } else {
-                            s = "if (EvaluateCondition(ctx, " + std::to_string(bo) + ", " + std::to_string(bi) + ")) return;";
+                            s = "ctx->pc = " + HexStr(pc) + "; if (EvaluateCondition(ctx, " + std::to_string(bo) + ", " + std::to_string(bi) + ")) return;";
                         }
                     }
                 } else if (xo == 528) { // bcctr / bctr / bctrl
@@ -1058,24 +1057,30 @@ private:
 
                     std::stringstream ss;
                     if (!unconditional) {
-                        ss << "if (EvaluateCondition(ctx, " << bo << ", " << bi << ")) ";
+                        ss << "ctx->pc = " << HexStr(pc) << "; if (EvaluateCondition(ctx, " << bo << ", " << bi << ")) ";
                     }
-                    // Target in una label interna a questa funzione (jump table bctr):
-                    // vai diretto al blocco C++ invece di cadere nell'interprete fallback
-                    // (per cube.dol era l'intero main loop: pochi fps e presentazione a scatti).
                     ss << "{ ";
-                    if (lk) ss << "ctx->lr = " << HexStr(pc + 4) << "; ";
-                    ss << "ctx->pc = ctx->ctr; switch (ctx->ctr) { ";
-                    for (uint32_t lbl : internalLabels) {
-                        std::stringstream ls;
-                        ls << "loc_0x" << std::hex << lbl;
-                        ss << "case " << HexStr(lbl) << ": goto " << ls.str() << "; ";
+                    if (lk) {
+                        // bctrl/bcctrl e' una chiamata indiretta: il target puo' essere una
+                        // funzione separata (es. thunk di vtable) assorbita nel range di questa
+                        // funzione. Va eseguita via dispatch, non con goto a una label interna,
+                        // cosi' il suo blr torna a pc+4 e il frame del chiamante resta intatto.
+                        ss << "ctx->lr = " << HexStr(pc + 4) << "; uint32_t target = ctx->ctr & ~3u; g_Memory.DispatchIndirectBranch(ctx, target);";
+                        if (inRfiCaller) ss << " if (g_Memory.ShouldUnwindRfi(ctx)) return;";
+                        ss << " }";
+                    } else {
+                        // Target in una label interna a questa funzione (jump table bctr):
+                        // vai diretto al blocco C++ invece di cadere nell'interprete fallback
+                        // (per cube.dol era l'intero main loop: pochi fps e presentazione a scatti).
+                        ss << "uint32_t target = ctx->ctr & ~3u; ctx->pc = target; switch (target) { ";
+                        for (uint32_t lbl : internalLabels) {
+                            std::stringstream ls;
+                            ls << "loc_0x" << std::hex << lbl;
+                            ss << "case " << HexStr(lbl) << ": goto " << ls.str() << "; ";
+                        }
+                        ss << "default: g_Memory.DispatchIndirectBranch(ctx, target); return; break; }";
+                        ss << " }";
                     }
-                    ss << "default: g_Memory.DispatchIndirectBranch(ctx, ctx->ctr); ";
-                    if (!lk) ss << "return; ";
-                    ss << "break; }";
-                    if (lk && inRfiCaller) ss << " if (g_Memory.ShouldUnwindRfi(ctx)) return;";
-                    ss << " }";
                     s = ss.str();
                 } else if (xo == 33 || xo == 129 || xo == 193 || xo == 225 ||
                            xo == 257 || xo == 289 || xo == 417 || xo == 449) {
@@ -1096,7 +1101,7 @@ private:
                     // l'esecuzione continua al target (fallthrough se srr0 e' l'istruzione
                     // seguente, dispatch altrimenti). Senza, un crt0 che installa BAT e fa
                     // rfi verso _start (es. cube.dol) troncherebbe il bootstrap.
-                    s = "PPC_HandleRfi(ctx); if (g_Memory.ShouldUnwindRfi(ctx)) return; if (ctx->pc != " + HexStr(pc + 4) + ") { g_Memory.DispatchIndirectBranch(ctx, ctx->pc); return; }";
+                    s = "PPC_HandleRfi(ctx, " + HexStr(pc) + "); if (g_Memory.ShouldUnwindRfi(ctx)) return; if (ctx->pc != " + HexStr(pc + 4) + ") { g_Memory.DispatchIndirectBranch(ctx, ctx->pc); return; }";
                 } else {
                     RecordUnsupported("Op19 XO " + std::to_string(xo));
                     s = "/* Op19 XO " + std::to_string(xo) + " */;";
@@ -1149,7 +1154,7 @@ private:
                         if (xo == 616) {
                             s = "{ int32_t sv = (int32_t)" + RStr(rA) + "; SetXEROverflow(ctx, sv == INT32_MIN); " + RStr(rD) + " = (sv == INT32_MIN) ? (uint32_t)INT32_MIN : (uint32_t)(-sv); }";
                         } else {
-                            s = RStr(rD) + " = (uint32_t)(-(int32_t)" + RStr(rA) + ");";
+                            s = "{ int32_t sv = (int32_t)" + RStr(rA) + "; " + RStr(rD) + " = (sv == INT32_MIN) ? (uint32_t)INT32_MIN : (uint32_t)(-sv); }";
                         }
                         if (rc) s += " UpdateCR0(ctx, " + RStr(rD) + ");";
                         break;
@@ -1238,19 +1243,29 @@ private:
                     }
                     case 150: { // stwcx.
                         std::string addr = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
-                        s = "{ uint32_t ea = " + addr + "; g_Memory.Write32(ea, " + RStr(rD) + "); ctx->reserved = false; ctx->SetCRField(0, 2 | ((ctx->xer >> 31) & 1)); }";
+                        s = "{ uint32_t ea = " + addr + "; bool ok = ctx->reserved && ea == ctx->reserveAddr; if (ok) { g_Memory.Write32(ea, " + RStr(rD) + "); ctx->reserved = false; } ctx->SetCRField(0, (ok ? 2u : 0u) | ((ctx->xer >> 31) & 1u)); }";
                         break;
                     }
-                    case 23: // lwzx
-                    case 310: { // eciwx
+                    case 23: { // lwzx
                         std::string addr = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
                         s = RStr(rD) + " = g_Memory.Read32(" + addr + ");";
                         break;
                     }
-                    case 151: // stwx
-                    case 438: { // ecowx
+                    case 310: { // eciwx
+                        std::string addr = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
+                        s = RStr(rD) + " = PPC_Eciwx(ctx, " + addr + ", " + HexStr(pc) +
+                            "); if (g_Memory.ShouldUnwindRfi(ctx)) return;";
+                        break;
+                    }
+                    case 151: { // stwx
                         std::string addr = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
                         s = "g_Memory.Write32(" + addr + ", " + RStr(rD) + ");";
+                        break;
+                    }
+                    case 438: { // ecowx
+                        std::string addr = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
+                        s = "PPC_Ecowx(ctx, " + addr + ", " + RStr(rD) + ", " + HexStr(pc) +
+                            "); if (g_Memory.ShouldUnwindRfi(ctx)) return;";
                         break;
                     }
                     case 87: { // lbzx
@@ -1294,8 +1309,9 @@ private:
                         break;
                     }
                     case 533: { // lswx
-                        std::string addr = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
-                        s = "PPC_Lsw(ctx, " + std::to_string(rD) + ", " + addr + ", ctx->xer & 0x7Fu);";
+                        s = "PPC_Lswx(ctx, " + std::to_string(rD) + ", " + std::to_string(rA) + ", " +
+                            std::to_string(rB) + ", ctx->xer & 0x7Fu, " + HexStr(pc) +
+                            "); if (g_Memory.ShouldUnwindRfi(ctx)) return;";
                         break;
                     }
                     case 597: { // lswi
@@ -1317,20 +1333,39 @@ private:
                     }
                     case 467: { // mtspr
                         uint32_t spr = (rB << 5) | rA;
-                        s = "PPC_SetSPR(ctx, " + std::to_string(spr) + ", " + RStr(rD) + ");";
+                        if (spr == 8u || spr == 9u || spr == 1u) {
+                            s = "PPC_SetSPR(ctx, " + std::to_string(spr) + ", " + RStr(rD) + ");";
+                        } else {
+                            s = "PPC_SetSPR(ctx, " + std::to_string(spr) + ", " + RStr(rD) + ", " +
+                                HexStr(pc) + "); if (g_Memory.ShouldUnwindRfi(ctx)) return;";
+                        }
                         break;
                     }
-                    case 371: // mftb / mftbu
+                    case 371: { // mftb / mftbu
+                        uint32_t tbr = (rB << 5) | rA;
+                        if (tbr == 268u || tbr == 269u) {
+                            s = RStr(rD) + " = PPC_GetTBR(ctx, " + std::to_string(tbr) + ");";
+                        } else {
+                            s = RStr(rD) + " = PPC_GetTBR(ctx, " + std::to_string(tbr) + ", " +
+                                HexStr(pc) + "); if (g_Memory.ShouldUnwindRfi(ctx)) return;";
+                        }
+                        break;
+                    }
                     case 339: { // mfspr
                         uint32_t spr = (rB << 5) | rA;
-                        s = RStr(rD) + " = PPC_GetSPR(ctx, " + std::to_string(spr) + ");";
+                        if (spr == 8u || spr == 9u || spr == 1u) {
+                            s = RStr(rD) + " = PPC_GetSPR(ctx, " + std::to_string(spr) + ");";
+                        } else {
+                            s = RStr(rD) + " = PPC_GetSPR(ctx, " + std::to_string(spr) + ", " +
+                                HexStr(pc) + "); if (g_Memory.ShouldUnwindRfi(ctx)) return;";
+                        }
                         break;
                     }
                     case 83: // mfmsr
                         s = RStr(rD) + " = ctx->msr;";
                         break;
                     case 146: // mtmsr
-                        s = "PPC_SetMSR(ctx, " + RStr(rD) + ");";
+                        s = "ctx->pc = " + HexStr(pc + 4) + "; PPC_SetMSR(ctx, " + RStr(rD) + ");";
                         if (inRfiCaller) s += " if (g_Memory.ShouldUnwindRfi(ctx)) return;";
                         break;
                     case 210: // mtsr
@@ -1364,7 +1399,7 @@ private:
                         if (xo == 747) {
                             s = "{ int64_t p = (int64_t)(int32_t)" + RStr(rA) + " * (int64_t)(int32_t)" + RStr(rB) + "; SetXEROverflow(ctx, p < INT32_MIN || p > INT32_MAX); " + RStr(rD) + " = (uint32_t)(int32_t)p; }";
                         } else {
-                            s = RStr(rD) + " = (uint32_t)((int32_t)" + RStr(rA) + " * (int32_t)" + RStr(rB) + ");";
+                            s = RStr(rD) + " = (uint32_t)((int64_t)(int32_t)" + RStr(rA) + " * (int64_t)(int32_t)" + RStr(rB) + ");";
                         }
                         if (rc) s += " UpdateCR0(ctx, " + RStr(rD) + ");";
                         break;
@@ -1491,7 +1526,7 @@ private:
                     }
                     case 4: { // tw
                         uint32_t to = (instr >> 21) & 0x1F;
-                        s = "if (PPC_CheckTrap(" + std::to_string(to) + ", (int32_t)" + RStr(rA) + ", (int32_t)" + RStr(rB) + ")) return;";
+                        s = "if (PPC_Trap(ctx, " + std::to_string(to) + ", (int32_t)" + RStr(rA) + ", (int32_t)" + RStr(rB) + ", " + HexStr(pc) + ")) return;";
                         break;
                     }
                     case 1014: { // dcbz
@@ -1499,11 +1534,13 @@ private:
                         s = "PPC_Dcbz(" + addr + ");";
                         break;
                     }
-                    case 54: case 86: case 246: case 278: case 306: case 370:
-                    case 470: case 566: case 598: case 758: case 854: case 978:
-                    case 1010:
+                    case 54: case 86: case 246: case 278: case 306:
+                    case 566: case 598: case 854:
                         ++diagnostics.syncCacheTlbNoops;
                         s = "/* sync/cache/tlb nop */;";
+                        break;
+                    case 470: // dcbi
+                        s = "if (PPC_Dcbi(ctx, " + HexStr(pc) + ")) return;";
                         break;
                     case 982: { // icbi
                         std::string addr = (rA == 0) ? RStr(rB) : (RStr(rA) + " + " + RStr(rB));
@@ -1517,38 +1554,38 @@ private:
                 }
                 break;
             }
-            case 59: { // single fp ops (operano su .d e aggiornano .d e .ps)
-                uint32_t xo10 = (instr >> 1) & 0x3FF;
+            case 59: { // single fp ops
                 uint32_t xo5 = (instr >> 1) & 0x1F;
                 uint32_t fD = (instr >> 21) & 0x1F;
                 uint32_t fA = (instr >> 16) & 0x1F;
                 uint32_t fB = (instr >> 11) & 0x1F;
                 uint32_t fC = (instr >> 6) & 0x1F;
-                std::string syncPs = " " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d; " + FStr(fD) + ".ps[1] = " + FStr(fD) + ".ps[0];";
-                if (rc) syncPs += " UpdateCR1(ctx);";
+                std::string tailRc = rc ? " UpdateCR1(ctx);" : "";
+                std::string dstr = std::to_string(fD);
+                std::string a = FStr(fA) + ".d", b = FStr(fB) + ".d", c = FStr(fC) + ".d";
                 if (xo5 == 25) { // fmuls
-                    s = FStr(fD) + ".d = (double)(float)(" + FStr(fA) + ".d * " + FStr(fC) + ".d);" + syncPs;
+                    s = "PPC_FpBinary(ctx, " + dstr + ", " + a + ", PPC_FpForce25Bit(" + c + "), PPC_FP_MUL, true);" + tailRc;
                 } else if (xo5 == 29) { // fmadds
-                    s = FStr(fD) + ".d = (double)(float)(" + FStr(fA) + ".d * " + FStr(fC) + ".d + " + FStr(fB) + ".d);" + syncPs;
+                    s = "PPC_FpFma(ctx, " + dstr + ", " + a + ", " + c + ", " + b + ", true, false, false);" + tailRc;
                 } else if (xo5 == 28) { // fmsubs
-                    s = FStr(fD) + ".d = (double)(float)(" + FStr(fA) + ".d * " + FStr(fC) + ".d - " + FStr(fB) + ".d);" + syncPs;
+                    s = "PPC_FpFma(ctx, " + dstr + ", " + a + ", " + c + ", " + b + ", true, true, false);" + tailRc;
                 } else if (xo5 == 31) { // fnmadds
-                    s = FStr(fD) + ".d = (double)(float)(-(" + FStr(fA) + ".d * " + FStr(fC) + ".d + " + FStr(fB) + ".d));" + syncPs;
+                    s = "PPC_FpFma(ctx, " + dstr + ", " + a + ", " + c + ", " + b + ", true, false, true);" + tailRc;
                 } else if (xo5 == 30) { // fnmsubs
-                    s = FStr(fD) + ".d = (double)(float)(-(" + FStr(fA) + ".d * " + FStr(fC) + ".d - " + FStr(fB) + ".d));" + syncPs;
-                } else if (xo5 == 21 || xo10 == 21) { // fadds
-                    s = FStr(fD) + ".d = (double)(float)(" + FStr(fA) + ".d + " + FStr(fB) + ".d);" + syncPs;
-                } else if (xo5 == 20 || xo10 == 20) { // fsubs
-                    s = FStr(fD) + ".d = (double)(float)(" + FStr(fA) + ".d - " + FStr(fB) + ".d);" + syncPs;
-                } else if (xo5 == 18 || xo10 == 18) { // fdivs
-                    s = FStr(fD) + ".d = (double)(float)(" + FStr(fA) + ".d / " + FStr(fB) + ".d);" + syncPs;
-                } else if (xo5 == 22 || xo10 == 22) { // fsqrts
-                    s = FStr(fD) + ".d = (double)(float)std::sqrt(" + FStr(fB) + ".d);" + syncPs;
-                } else if (xo5 == 24 || xo10 == 24) { // fres
-                    s = FStr(fD) + ".d = (double)(float)(1.0 / " + FStr(fB) + ".d);" + syncPs;
+                    s = "PPC_FpFma(ctx, " + dstr + ", " + a + ", " + c + ", " + b + ", true, true, true);" + tailRc;
+                } else if (xo5 == 21) { // fadds
+                    s = "PPC_FpBinary(ctx, " + dstr + ", " + a + ", " + b + ", PPC_FP_ADD, true);" + tailRc;
+                } else if (xo5 == 20) { // fsubs
+                    s = "PPC_FpBinary(ctx, " + dstr + ", " + a + ", " + b + ", PPC_FP_SUB, true);" + tailRc;
+                } else if (xo5 == 18) { // fdivs
+                    s = "PPC_FpBinary(ctx, " + dstr + ", " + a + ", " + b + ", PPC_FP_DIV, true);" + tailRc;
+                } else if (xo5 == 22) { // fsqrts
+                    s = "PPC_FpSqrt(ctx, " + dstr + ", " + b + ", true);" + tailRc;
+                } else if (xo5 == 24) { // fres
+                    s = "PPC_FpRes(ctx, " + dstr + ", " + b + ");" + tailRc;
                 } else {
-                    RecordUnsupported("Op59 XO " + std::to_string(xo10) + " (xo5 " + std::to_string(xo5) + ")");
-                    s = "/* Op59 XO: " + std::to_string(xo10) + " (xo5: " + std::to_string(xo5) + ") */;";
+                    RecordUnsupported("Op59 XO " + std::to_string((instr >> 1) & 0x3FF) + " (xo5 " + std::to_string(xo5) + ")");
+                    s = "/* Op59 XO: " + std::to_string((instr >> 1) & 0x3FF) + " (xo5: " + std::to_string(xo5) + ") */;";
                 }
                 break;
             }
@@ -1560,10 +1597,12 @@ private:
                 uint32_t fB = (instr >> 11) & 0x1F;
                 uint32_t fC = (instr >> 6) & 0x1F;
                 std::string tailRc = rc ? " UpdateCR1(ctx);" : "";
-                // Controlla prima gli X-form esatti (xo10) per evitare collisioni con xo5 (A-form)
+                std::string dstr = std::to_string(fD);
+                std::string a = FStr(fA) + ".d", b = FStr(fB) + ".d", c = FStr(fC) + ".d";
+                // X-form esatti (xo10) prima degli A-form (xo5) per evitare collisioni
                 if (xo10 == 0 || xo10 == 32) { // fcmpu / fcmpo
                     uint32_t crfD = (instr >> 23) & 7;
-                    s = "PPC_CompareFP(ctx, " + std::to_string(crfD) + ", " + FStr(fA) + ".d, " + FStr(fB) + ".d);";
+                    s = "PPC_FpCompare(ctx, " + std::to_string(crfD) + ", " + a + ", " + b + ", " + (xo10 == 32 ? "true" : "false") + ");";
                 } else if (xo10 == 64) { // mcrfs
                     uint32_t crfD = (instr >> 23) & 7;
                     uint32_t crfS = (instr >> 18) & 7;
@@ -1581,44 +1620,44 @@ private:
                 } else if (xo10 == 136) { // fnabs
                     s = FStr(fD) + ".d = -std::abs(" + FStr(fB) + ".d); " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
                 } else if (xo10 == 12) { // frsp
-                    s = FStr(fD) + ".d = (double)(float)" + FStr(fB) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d; " + FStr(fD) + ".ps[1] = " + FStr(fD) + ".ps[0];" + tailRc;
+                    s = "PPC_FpFrsp(ctx, " + dstr + ", " + b + ");" + tailRc;
                 } else if (xo10 == 14 || xo10 == 15) { // fctiw / fctiwz
-                    s = "PPC_Fctiw(ctx, " + std::to_string(fD) + ", " + FStr(fB) + ".d, " + (xo10 == 15 ? "true" : "false") + ");" + tailRc;
+                    s = "PPC_FpFctiw(ctx, " + dstr + ", " + b + ", " + (xo10 == 15 ? "true" : "false") + ");" + tailRc;
                 } else if (xo10 == 583) { // mffs
-                    s = FStr(fD) + ".u64 = ctx->fpscr;" + tailRc;
+                    s = FStr(fD) + ".u64 = 0xFFF8000000000000ull | ctx->fpscr; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d; " + FStr(fD) + ".ps[1] = " + FStr(fD) + ".ps[0];" + tailRc;
                 } else if (xo10 == 711) { // mtfsf
                     uint32_t fm = (instr >> 17) & 0xFF;
                     s = "PPC_Mtfsf(ctx, " + std::to_string(fm) + ", (uint32_t)" + FStr(fB) + ".u64);" + tailRc;
                 } else if (xo10 == 38) { // mtfsb1
                     uint32_t bt = (instr >> 21) & 0x1F;
-                    s = "ctx->fpscr |= (1u << (31 - " + std::to_string(bt) + "));" + tailRc;
+                    s = "PPC_FpMtfsb1(ctx, " + std::to_string(bt) + ");" + tailRc;
                 } else if (xo10 == 70) { // mtfsb0
                     uint32_t bt = (instr >> 21) & 0x1F;
-                    s = "ctx->fpscr &= ~(1u << (31 - " + std::to_string(bt) + "));" + tailRc;
+                    s = "PPC_FpMtfsb0(ctx, " + std::to_string(bt) + ");" + tailRc;
                 } else if (xo5 == 25) { // fmul
-                    s = FStr(fD) + ".d = " + FStr(fA) + ".d * " + FStr(fC) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpBinary(ctx, " + dstr + ", " + a + ", " + c + ", PPC_FP_MUL, false);" + tailRc;
                 } else if (xo5 == 29) { // fmadd
-                    s = FStr(fD) + ".d = " + FStr(fA) + ".d * " + FStr(fC) + ".d + " + FStr(fB) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpFma(ctx, " + dstr + ", " + a + ", " + c + ", " + b + ", false, false, false);" + tailRc;
                 } else if (xo5 == 28) { // fmsub
-                    s = FStr(fD) + ".d = " + FStr(fA) + ".d * " + FStr(fC) + ".d - " + FStr(fB) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpFma(ctx, " + dstr + ", " + a + ", " + c + ", " + b + ", false, true, false);" + tailRc;
                 } else if (xo5 == 31) { // fnmadd
-                    s = FStr(fD) + ".d = -(" + FStr(fA) + ".d * " + FStr(fC) + ".d + " + FStr(fB) + ".d); " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpFma(ctx, " + dstr + ", " + a + ", " + c + ", " + b + ", false, false, true);" + tailRc;
                 } else if (xo5 == 30) { // fnmsub
-                    s = FStr(fD) + ".d = -(" + FStr(fA) + ".d * " + FStr(fC) + ".d - " + FStr(fB) + ".d); " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpFma(ctx, " + dstr + ", " + a + ", " + c + ", " + b + ", false, true, true);" + tailRc;
                 } else if (xo5 == 21) { // fadd
-                    s = FStr(fD) + ".d = " + FStr(fA) + ".d + " + FStr(fB) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpBinary(ctx, " + dstr + ", " + a + ", " + b + ", PPC_FP_ADD, false);" + tailRc;
                 } else if (xo5 == 20) { // fsub
-                    s = FStr(fD) + ".d = " + FStr(fA) + ".d - " + FStr(fB) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpBinary(ctx, " + dstr + ", " + a + ", " + b + ", PPC_FP_SUB, false);" + tailRc;
                 } else if (xo5 == 18) { // fdiv
-                    s = FStr(fD) + ".d = " + FStr(fA) + ".d / " + FStr(fB) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpBinary(ctx, " + dstr + ", " + a + ", " + b + ", PPC_FP_DIV, false);" + tailRc;
                 } else if (xo5 == 22) { // fsqrt
-                    s = FStr(fD) + ".d = std::sqrt(" + FStr(fB) + ".d); " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpSqrt(ctx, " + dstr + ", " + b + ", false);" + tailRc;
                 } else if (xo5 == 23) { // fsel
-                    s = FStr(fD) + ".d = (" + FStr(fA) + ".d >= 0.0) ? " + FStr(fC) + ".d : " + FStr(fB) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = FStr(fD) + ".d = (" + a + " >= 0.0 || std::isnan(" + a + ")) ? " + c + " : " + b + "; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
                 } else if (xo5 == 24) { // fre
-                    s = FStr(fD) + ".d = 1.0 / " + FStr(fB) + ".d; " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpRes(ctx, " + dstr + ", " + b + ");" + tailRc;
                 } else if (xo5 == 26) { // frsqrte
-                    s = FStr(fD) + ".d = 1.0 / std::sqrt(" + FStr(fB) + ".d); " + FStr(fD) + ".ps[0] = (float)" + FStr(fD) + ".d;" + tailRc;
+                    s = "PPC_FpRsqrte(ctx, " + dstr + ", " + b + ");" + tailRc;
                 } else {
                     RecordUnsupported("Op63 XO " + std::to_string(xo10) + " (xo5 " + std::to_string(xo5) + ")");
                     s = "/* Op63 XO: " + std::to_string(xo10) + " (xo5: " + std::to_string(xo5) + ") */;";
@@ -1631,6 +1670,9 @@ private:
                 break;
         }
 
+        if (PPC_InstrUsesFpu(instr)) {
+            s = "if (!PPC_FpAvailable(ctx, " + HexStr(pc) + ")) return; " + s;
+        }
         return s;
     }
 };

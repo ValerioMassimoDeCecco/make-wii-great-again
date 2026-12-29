@@ -1,0 +1,173 @@
+# ReUC GPU port in WiiRecomp — stato e cronologia (29/12/2026)
+
+## Obiettivo
+Far girare "Need for Speed - Undercover (Europe) (Es,It).rvz" in WiiRecomp senza crash, con parità funzionale (audio/input/ecc.) e parità visiva 1:1 con Wii, integrando il GPU di `C:\Users\Valerio\Desktop\reuc-recomp` (port nativo RE: Umbrella Chronicles, commit `d5b1cc6dd7b72499a075814f61c52c39cec92f74`, GPL-3.0) nel runtime WiiRecomp. Il port riusa/adatta l'originale (nessun renderer parallelo); `C:\Users\Valerio\Desktop\reuc-recomp` resta pulito a `d5b1cc6`. Documenti RVZ autoritativi in `C:\Users\Valerio\Downloads\files` (`rvz-docs-per-agente`, `RVZ_IMPLEMENTATION.md`).
+
+## Repo, build, test
+- WiiRecomp: `C:\Users\Valerio\Desktop\wiirecomp` (git presente, modifiche non committate). Toolchain: CMake Release + LLVM-MinGW clang++ (Ninja).
+- Build runtime: `cmake --build build --config Release --target Game_Native -j 16` (`include/gx_fifo.hpp` e' nel PCH: modifica = rebuild ~176 s).
+- Build test: `cmake --build build --config Release --target test_reuc_gpu -j 16`, eseguibile `build\Release\test_reuc_gpu.exe`.
+- Test: `ctest --test-dir build -C Release --output-on-failure -E "rel_loader|codegen_split"` → **16/16 passati**, incluso `reuc_gpu` (252 controlli CPU/bridge/FIFO + 39 GPU = 291; SKIP_RETURN_CODE 77 senza D3D12).
+- **Stato attuale (29/12/2026, verificato)**:
+  - `Game_Native.exe` ricostruito pulito dopo il fix lifter `bctrl` (86 TU rigenerate, vedi sotto); rimosse tutte le strumentazioni diagnostiche temporanee (`WII_DIAG_PC`, ring `Trace/DbTrace`, watchpoint, dump `[BT]/[REG]/[STK]/[TR]`, `trace_dump.bin`) da `src/runtime/native_main.cpp` e `include/wii_runtime.hpp`. Restano solo gli hook `[DIAG]` preesistenti del generatore (`src/recompiler/main.cpp`: `crt0`, `video_init`, `con_initex`, `video_setnextfb`) e l'env voluto `UC_DX_SPEC_SYNC`.
+  - Test: `ctest --test-dir build -C Release --output-on-failure -E "rel_loader|codegen_split"` → **16/16 passati** (incl. `reuc_gpu` 291 controlli, `lifter_diagnostics`, `ppc_compat`, `system_ios`, `disc_reader`).
+  - Run pulita `reuc_si12` (exe corretto, 256 s, con NAND copiato): exit 0 via F10, 2506 righe di log, nessun `[WARN] Branch indiretto non valido`, nessun crash; `draws=10072034 verts=81870408 skipped=0 drawErr=0 copyErr=0 palErr=0 packets=160679 presents=9120 copies=151559 texDecodes=1172 texHits=14550571 texEvict=0 pending=4503 | gpu presents=9120 textures=1203 states=36 validation=0`. Percorso: boot → avvisi → cover → MENU PRINCIPALE + dialogo alias → CARRIERA → INIZIA CARRIERA → dialogo "È necessario creare un nuovo ALIAS..." (il NAND copiato non viene riconosciuto come salvataggio, causa non indagata).
+  - Run fresca adattiva `reuc_si13` (senza NAND, 900 s): exit 0 via F10, nessun errore (`draws=54521307 ... presents=10520 ... drawErr=0 copyErr=0 palErr=0`). Il driver premeva `LEFT x4 + A` sul menu principale: il carosello a 4 voci è ciclico (CARRIERA → GARA VELOCE → OPZIONI → MULTIGIOCATORE → CARRIERA); partendo da CARRIERA una pressione persa durante la dissolvenza ha lasciato l'evidenziazione su GARA VELOCE e `A` ha aperto "SELEZIONA GARA VELOCE" (Sprint), schermata sconosciuta al driver. Fix driver: riconoscimento della voce evidenziata (`mlabel_*`) e navigazione di un solo passo per frame; template `quickrace` con `B` per tornare al menu.
+  - Run fresca adattiva `reuc_si14` (senza NAND, driver corretto): superata; cronologia successiva in "Sessione 2026-12-29 (seguito)" sotto.
+  - Fix NaN-projection (`reuc_gx_bridge.hpp` `buildDraw`): i draw con matrice di proiezione non finita (quad 2D con NaN emessi dall'overlay HOME) vengono saltati in silenzio e contati in `skippedPrimitives` (l'hardware li clippa). Non e' un bug di emulazione: niente fast-math, x86/PPC IEEE identici; l'overlay HOME si disegna correttamente. Aggiunti 2 controlli in `test_reuc_gpu` (`testBridgeHooks`): 291 controlli.
+  - Run storiche: `reuc_si4` (240 s, `input_si4.txt`): exit 0, `draws=15516997 ... presents=4153 ... drawErr=0 copyErr=0 palErr=0`, splash → dialogo 1 → dialogo 2 → "Salvataggio. Non toccare..." → tastiera "INSERISCI NOME". `reuc_si3` (200 s, script esaurito a ~32 s): exit 0, `draws=4993965 ... presents=8526 ...`, "Premi A" → nero → video attract a blocchi → splash → "Premi A".
+- Run NFS (workdir temporaneo): env `WII_GAME_PATH='D:\Wii\Need for Speed - Undercover (Europe) (Es,It).rvz'`, `WII_GX_BACKEND=d3d12|cpu`, `WII_EXIT_MS=...`, `WII_INPUT_SCRIPT='C:\Users\Valerio\Desktop\wiirecomp\tools\scratch\input_lateA.txt'`, `WII_SCREENSHOT_DIR=<workdir>` (in `d3d12` 1904x1041; in CPU 640x480), `WII_RENDER_SCALE` (default 1.0), `UC_DX_SPEC_SYNC=1` (PS TEV compilata in modo bloccante). Log: `native_runtime.log`.
+
+## Architettura del port (header-only, GPL-3.0, commit ReUC citato in testa)
+- `include/reuc_gx.hpp`: data model portato (texture, trasformazioni, decodifica vertici/indici, `Shared<T>` COW, `DrawUniform`, `copy_scale_words`, viewport/scala).
+- `include/reuc_native_tev.hpp`: `TevShaders` (prelude `UC_TEV(0..66)`, compilazione `fragmentMain ps_5_0` con D3DCompile, cache in memoria).
+- `include/reuc_shaders_data.hpp`: blob DXBC/DXIL + `kSmokeSpecHlsl` generati dagli script in `tools/reuc_shaders/`.
+- `include/reuc_d3d12_renderer.hpp`: `D3D12Renderer` (backend D3D12, PSO uber + specializzati TEV, blit nativo + blit esteso, copie EFB, `capture`).
+- `include/reuc_gx_bridge.hpp`: `ReUcGxBridge` implementa `RawGxSink` (`OnRawBp`/`OnRawXf`/`OnRawDraw`/`OnRawEFBCopy`) e alimenta ReUC con gli hook raw di `GXCommandProcessor` (nessun percorso `GxHwTri` trasformato). Agganciato in `src/runtime/native_main.cpp` (`g_Memory.gx.SetRawSink(g_ReUcBridge.get())`).
+- Adattamenti rispetto all'originale (documentati nei sorgenti): canali copy estesi (`TextureChannels`: rgba, alpha_intensity, rgb565, r4, r8, ra4, ra8, rgb5a3, g8, b8, rg8, gb8), flag copy (`kCopyFlagIntensity=1`, `kCopyFlagAlpha=2`, `kCopyFlagEfb=4`), blit esteso compilato a runtime con D3DCompile (VS+PS `vs_5_0`/`ps_5_0`), descrittore 9 `Mode::none` non lancia, `encoded_draw_size` tollera descrittori POS/color0 omessi (colore default bianco come hardware GX).
+
+## Fix lifter `bctrl`/`bcctrl` (crash `pc=0x20000000`) e rigenerazione
+- Sintomo: dopo la schermata di caricamento carriera il run moriva con branch indiretto a `0x20000000` e leak di `r1` (stack) di `0x10` byte.
+- Causa radice: in `include/ppc_lifter.hpp` (`LiftInstruction`, xo==528, forma `bctrl`/`bcctrl` con `lk=1`) il lifter generava `switch (target)` su tutte le `internalLabels` con `goto loc_<label>`. La `bctrl` di `Func_0x80194CC0` verso il thunk vtable `0x80194D78` eseguiva `goto loc_0x80194d78`, che faceva tail-call di `Func_0x801A8784(ctx); return;` senza eseguire l'epilogo di `94CC0`: `r1` restava alterato di `0x10` e il ritorno successivo saltava a `0x20000000`.
+- Fix: per `lk=1` il lifter emette dispatch diretto senza `switch`:
+  `{ ctx->lr = pc+4; uint32_t target = ctx->ctr & ~3u; g_Memory.DispatchIndirectBranch(ctx, target); [if (g_Memory.ShouldUnwindRfi(ctx)) return;] }`.
+  `bctr`/`bcctr` (`lk=0`) mantengono il fast-path `switch (target)` su `internalLabels`.
+- Test di regressione: `tests/test_lifter_diagnostics.cpp` (controlli su `bctrl`/`bcctrl` e sul percorso `bctr`).
+- Rigenerazione: `cmake --build build --config Release --target wiirecomp` → `.\build\Release\wiirecomp.exe <nfs_analysis>\main.dol recompiled_game.cpp --split auto` → `cmake --build build --config Release --target Game_Native`. Prodotte 86 TU `recompiled_game*.cpp` + `recompiled_game_shared.hpp` (output non tracciato); verifica: 0 `[T]`, 14206 `switch (target)` (solo percorso `bctr`).
+
+## Fix shader riproducibili (`tools/reuc_shaders/`)
+Fonti: `C:\Users\Valerio\Desktop\reuc-recomp\renderer\shaders\{smoke,tev,gbuffer}.slang`; patch applicate con `git apply` su copia temporanea; slangc 1.4.363.0 (`C:\VulkanSDK\1.4.363.0\Bin\slangc.exe`).
+
+1. **VS smoke — selezione texcoord statica** (`smoke_static_texcoord.patch`, 2076 B, sha256 `e5bd6bcd29a81a0008f9ce70f1947837bf70644f9b01c9e01854b95441582fec`)
+   - Bug driver AMD (RX 6600, 32.0.21045.35002): la lettura dinamica `input.texcoords[source - 5]` viene abbassata a `dcl_indexrange v3.xy 8` + `v[r+3]` e legge il registro sbagliato → 3D piatto/a blocchi nello showroom.
+   - Fix: funzione `texcoordSource(Input, uint source)` con `switch` su indici costanti 5..12; `generateTexcoord` la usa al posto dell'indicizzazione dinamica.
+   - Comandi originali (`embed_smoke_vs.py`):
+     - `slangc renderer/shaders/smoke.slang -DUC_DIRECTX -DUBER -entry vertexMain -stage vertex -target dxbc -profile sm_5_0 -o smoke.dx11.vert.cso`
+     - `slangc renderer/shaders/smoke.slang -DUC_DIRECTX -DUBER -entry vertexMain -stage vertex -target dxil -profile sm_6_0 -o smoke.dx12.vert.cso`
+   - Output attesi (verificati `--check`): `kSmokeDx11VertHex` 27380 B sha256 `f9cb4a87ccecdb04a9306fbcca2766638f22ad7a44b16f1a855f7d53f580aeb1`; `kSmokeDx12VertHex` 24804 B sha256 `2c51a60cc9a1a23867eb1db9b94209bef4ce703ce90ee0c1c5b07797e307e553`.
+2. **PS TEV — coordinate indirette anche a sampling disabilitato** (`tev_indirect_disabled_stage.patch`, 1442 B, sha256 `a2088455600f81453bca9046a4ad70aaae76adde61999a99e573d1811c6650c5`)
+   - Causa radice del teal/ciano con R=0: in `tev.slang` la trasformazione indiretta (e `previousCoord` per gli stage successivi) era dentro `if ((order & 64) != 0)` (bit di abilitazione texture). Il GX hardware esegue la trasformazione indiretta su ogni stage; solo il campionamento dipende dal bit texture.
+   - Fix: `coord`/`indirectCoord`/fold calcolati sempre; `tex = sampleImage(...)` resta dentro `if (order & 64)`. Verificato: R=0 non mostra piu' teal/ciano.
+   - Comandi originali (`embed_smoke_ps.py`):
+     - `slangc renderer/shaders/smoke.slang -DUC_DIRECTX -DUBER -DUC_SPEC -entry fragmentMain -stage fragment -target hlsl -profile sm_5_0 -o smoke.spec.hlsl`
+     - `slangc renderer/shaders/smoke.slang -DUC_DIRECTX -DUBER -entry fragmentMain -stage fragment -target dxil -profile sm_6_0 -o smoke.dx12.frag.cso`
+     - `slangc renderer/shaders/smoke.slang -DUC_DIRECTX -DUBER -DUC_LOGIC -entry fragmentMain -stage fragment -target dxil -profile sm_6_0 -o smoke.logic.dx12.frag.cso`
+   - Output attesi (verificati `--check`): `kSmokeSpecHlsl` 50527 B sha256 `e84548e0743fce20c3c48b4d19ea93c41865263747f058169ecb5490e73254e1` (due letterali raw 40000+10527, newline LF); `kSmokeDx12FragHex` 187496 B sha256 `da03e2fb1f59b6a01b388d10afc40b8a5b9145ffda10501b02732c2601ae1f03`; `kSmokeLogicDx12FragHex` 187640 B sha256 `744c4e350744d2d4405e7133202bcab26ded22faeb85e862cf73ccf5ea35d83f`.
+   - `include/reuc_shaders_data.hpp` (1002918 B, sha256 `77665d613f993fc6c32d72fce7c5d2615ebd777a711e6a6c832be9d6503f4980`).
+   - Rigenerazione/verifica: `python tools/reuc_shaders/embed_smoke_vs.py [--check] --slangc <slangc>` e `python tools/reuc_shaders/embed_smoke_ps.py [--check] --slangc <slangc>` (senza `--check` riscrivono l'header; l'header e' gia' allineato).
+   - Nota D3DCompile: la PS specializzata e' compilata a runtime da `kSmokeSpecHlsl` via D3DCompile (fxc) perche' i blob Slang DXIL non sono combinabili con VS DXBC in un PSO; `TevShaders::prelude(words)` inietta `static const uint uc_tev[67]={...}; #define UC_TEV(i) uc_tev[i]`.
+3. **Copia EFB — formato pixel BP 0x43 (port bug)** (in `reuc_d3d12_renderer.hpp` blit esteso + `reuc_gx_bridge.hpp` `submitCopy`)
+   - Causa del fringe verde sul paraurti (LUT applicata su alpha sbagliata): la copia EFB ignorava il pixel format di `BP 0x43` (`0=RGB8_Z24`, `1=RGBA6_Z24`), come in Dolphin `TextureConversionShader.cpp`: RGB8_Z24 forza alpha=1, RGBA6_Z24 quantizza tutti i canali a 6 bit con `(v & 0xFC) | (v >> 6)`.
+   - Fix: il bridge imposta `kCopyFlagEfb` e, se `(bp_[0x43] & 7) == 1`, anche `kCopyFlagAlpha`; la PS del blit esteso applica quantizzazione RGBA6 o alpha=255 e poi la conversione canale; `blit()` usa il percorso esteso quando `channels > 2 || (channels != 2 && (flags & kCopyFlagEfb))`; i mip delle copie estese sono copie RGBA piene (`mip_channels = channels > 2 ? 0 : channels`, flags 0). Estensione WiiRecomp oltre ReUC (che emetteva solo rgba/alpha_intensity/rgb565).
+   - Verifica run `reuc_fix3`: BL raw alpha-0 → pixel verdi da LUT 1444→0, verdi forti post-LUT 373→0, nuovi verdastri 0; log copie canali `0:25118, 4:11755, 7:2697, 2:1084`. Verifica automatica: `reuc_gpu` scenari 1..6 (sotto).
+   - La PS del blit esteso e' in `D3D12Renderer::initialize` (HLSL inline `native_blit_extended.hlsl`, VS+PS compilati con D3DCompile).
+
+## Test (`tests/test_reuc_gpu.cpp`, registrato in CMake come `reuc_gpu`)
+Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`, `add_test(NAME reuc_gpu ...)`, `SKIP_RETURN_CODE 77`; aggiunto a `WiiRecomp_Tests`.
+- Parte 1: `testTextures()` (formati, palette, CMPR, errori), `testTransforms()` (proiezione, matrici, palette, `gpu_vertex`, `mesh_vertex`, viewport).
+- Parte 2: `testDecodeVertices()` (diretti/indicizzati index8/index16, attributi 9..20, errori `array_bounds`/`truncated`), `testIndicesAndCopyScale()`, `testShaderData()` (hex blob `44584243`, lunghezze, `kSmokeSpecHlsl` 50527 B con `UC_TEV(`, senza `dcl_indexrange`/`v[`, prelude esatto, `TevShaders` blocking compila variante 0 con cache hit).
+- Parte 3: `testBridgeHooks()` (hook diretti con renderer non inizializzato: draw, primitiva non supportata, troncato, alias quad, errori copia EFB/depth, maschera `BP 0xFE`).
+- Parte 4: `testFifoRawSink()` (`GXCommandProcessor.PushData` → `RawGxSink`: CP/XF/BP, draw claimDraw true/false, copia XFB `BP 0x4B`/`0x52`).
+- Parte 5 (hardware D3D12, finestra nascosta 128x72, `initialize(..., 0.5, 16/9)`, EFB 640x480, `UC_DX_SPEC_SYNC=1`): 6 scenari `testGpuCopies()` con 4 pacchetti ciascuno (clear, copia EFB → texture GPU-only, reset nero, quad fullscreen TEV pass-through che campiona la copia) e `capture(serial, true)` ±1 su centro (320,240) e (100,100):
+  1. RGBA RGB8_Z24 alpha 0 → (78,200,100,255)
+  2. RGBA RGBA6 {78,200,100,130} → (77,203,101,130)
+  3. alpha_intensity RGBA6 → (130,130,130,130)
+  4. r8 RGB8_Z24 → (78,78,78,78)
+  5. r8 + intensità RGB8_Z24 → (146,146,146,146)
+  6. rgb5a3 RGBA6 → (68,204,102,146)
+  - `presentations == 0` verificato; senza device D3D12 il test esce 77 (skip).
+- Correzioni ai test durante la prima esecuzione (bug dei test, non del codice): macro `CHECK` convirgole in temporanei `std::array` (parentesizzati), `near`→`approx` (macro `near` di windows.h), stream index16 vertice 1 `{5,1}`, `texture_maps[6]` per la mappa 7 (mask `2<<6`).
+
+## Note visive e confronto
+- Parità con riferimento reale Wii su menu/showroom/titolo; il fringe verde sul paraurti e il teal/ciano con R=0 sono risolti e verificati. Lo showroom 3D e' corretto dopo il fix texcoord statico.
+- Il testo "MISSING S..." in alto a destra sullo sfondo del menu compare sia nelle schermate vecchie sia nelle nuove: preesistente/lato gioco, non indagato.
+- Dialogo/fade: osservati qualitativamente; **manca un frame di riferimento reale Wii del dialogo** per un confronto numerico.
+- Backend CPU (software): tempi diversi da ReUC (~44 present/s) e non rende la scena 3D completa (spinner/titolo/avviso); screenshot a stesso secondaggio possono mostrare schermate diverse, verificare la schermata prima di confrontare i frame 1:1.
+- Video attract (raggiunto senza input dopo ~30 s su "Premi A per continuare"): frame suddivisi in blocchi verticali larghi 32 px GX (4 sotto-colonne da 8 px, ciascuna traslata ~1 riga) con scanline orizzontali; nessun errore loggato (`drawErr=0`, `copyErr=0`, `palErr=0`); `texDecodes` ~44/s durante la riproduzione, `texEvict` 520→2026. Sospetto problema di formato/pitch/encode texture nel movie player; non indagato, non blocca il percorso carriera.
+- Input script (`WII_INPUT_SCRIPT`): una maschera esadecimale per riga, SENZA prefisso `0x` (una riga con `x` viene scartata); una maschera per riga; lo script avanza di una riga per cambio `xfbSeq` (`SetXfbAddress`, chiamato su GX CopyDisp, `VIDEO_SetNextFramebuffer` e ogni scrittura VI TFBL). Il ritmo varia molto tra run (~16 righe/s vs ~110 righe/s sulle stesse schermate), quindi indici di riga fissi NON sono deterministici in tempo reale: usare pattern ripetuti lunghi. Tenere premuto Down ~30 righe fa scattare l'auto-repeat della tastiera del gioco (caratteri alias non deterministici). Bit maschera: 0=A, 1=B, 2=1, 3=2, 4=Plus, 5=Minus, 6=Home, 7=DUp, 8=DDown, 9=DLeft, 10=DRight, 11=C, 12=Z, 13=ZL, 14=ZR, 15=X, 16=Y, 17=L, 18=R.
+- Input adattivo senza script: la finestra (`WiiNativeGameWindow`) resta nascosta; `PostMessage(WM_KEYDOWN/WM_KEYUP)` popola `g_Input.msgKeys` (percorso `keyDown` senza bisogno di focus) e logga `[INPUT] keydown vk=...`. Mappatura: VK_RETURN/VK_SPACE/'K'=A, VK_BACK/'L'/'B'=B, 'P'/'M'/VK_F1=Plus, VK_TAB=Minus, VK_ESCAPE/'H'=Home, frecce=D-pad. Helper scratch: `tools/scratch/si_drive.py` (`tap`, `taps`, `waitshot`, `sheet`). Con input reale il gioco va a tempo reale; screenshot periodici ogni 5 s (`reuc_<sec>.bmp`).
+- Tastiera nome ("INSERISCI NOME"): titolo, campo NOME, griglia A-M / N-Z / 1-0 / "① Cancella" / "⊕ Fine"; footer "Accetta A / Indietro B"; cursore iniziale su 'A', icona 1 = Cancella, icona Plus (`⊕`) = Fine.
+- Limiti noti / gap residui:
+  - quantizzazione (e dither) RGBA6 in uscita dai draw: l'EFB D3D12 e' RGBA8 UNORM, la quantizzazione avviene solo nelle copie EFB, non sul write dei draw;
+  - RGB565_Z16 / sorgente RGB565 nelle copie: ordine di quantizzazione da verificare;
+  - copia depth (`BP 0x43 & 7 == 3`): log `depth EFB copy conversion pending`, non implementata;
+  - shortcut: texture copiate EFB non invalidate su overwrite della RAM guest; array NBT3 (`normal_index3`) disabilitato in attesa di evidenza DOL/risorse;
+  - `expectedCopyFormat` rifiuta view mismatch; `checkTexgen` rifiuta texgen non standard; il mutex del bridge resta tenuto durante render/present sincrono; XFB dump raw non disponibile in modalità ReUC (`WII_XFB_DUMP` ignorato).
+
+## Sessione 2026-12-29: DSP/AX HLE e gameplay raggiunto (si14..si19)
+
+### Sintomo e causa radice (blocco post-difficolta')
+- Run adattive `reuc_si12`..`si17`: menu -> CARRIERA -> INIZIA CARRIERA -> dialog alias -> difficolta' -> schermo nero -> blocco `SOSPETTO BLOCCO [post_diff]` (~60 s senza cambio stats, exit 0).
+- `reuc_si17`: thread principale in `0x804B5434` (dentro `0x804B53FC` cancel audio, `OSSleepThread`) <- `0x804B36C4` <- `0x8047DA34`; tutti i thread in sleep; `dspCsr=0x0910`, `outMails=0`, `aiDma` fermo, `bootSync=2 initTok=1 axResume=76115`.
+- Protocollo AX ricostruito da guest (`0x804E5514` handler DSP, `0x804B53FC` cancel, `0x804E5AEC` boot writer) e riferimento Dolphin (`AX.cpp`): a fine cmdlist il DSP reale invia `DSP_YIELD 0xDCD10002`; il cancel del guest mette `node+8 |= 2` e aspetta un token INIT/RESUME/YIELD che l'handler converte in `DSP_DONE 0xDCD10003` e sveglia il thread. La vecchia HLE consumava subito un `DSP_RESUME` dopo ogni cmdlist lasciando il DSP sempre idle: il cancel non trovava piu' alcun token in volo e dormiva per sempre.
+- Dopo il reset (`MAIL_RESET 0xCDD10002`) il gioco fa re-init audio (`0x804B3654` -> `0x804B5204` -> `0x804B5304` -> `0x804B5114` -> `0x804E5358` -> `0x804E5AEC`) che attende il boot sync `0x8071FEED` dal ROM DSP.
+
+### Fix (`include/wii_runtime.hpp`)
+- Estratta `ServiceDspMailbox(nowTb)` (chiamata da `CheckPendingInterrupts`); la pompa mailbox/DMA AI ora include il token YIELD.
+- Cmdlist AX processata: niente piu' `dspResumeArmed`; pianifica `dspAxYieldPending` a `now + 1875` tick TB (2500 cicli DSP @81 MHz) oppure `now + aiDmaPeriodTb + 500` se AI DMA armato; a scadenza push `0xDCD10002` + bit CSR `0x0080` (stesso handshake IRQ DSP/ack del guest). Gate AI DMA esteso a `dspAxYieldPending`.
+- Mail CPU->DSP (`0xCDD1xxxx`): `MAIL_RESUME 0xCDD10000` -> arma `DSP_RESUME 0xDCD10001` (+1500 tick TB); `MAIL_NEW_UCODE 0xCDD10001` -> reset stato task (i successivi `0x80F3A001..D001`+vettore ri-bootano il task); `MAIL_RESET 0xCDD10002` -> reset stato task + `dspIromBootPending=true`/`TryPushDspBootSync()` (rimanda `0x8071FEED` per la re-init); `MAIL_CONTINUE 0xCDD10003` -> no-op.
+- Rimosso l'arm di `dspResumeArmed` su CSR `piInt` (`0xCC00500A` bit 1), che gli cmdlist sostituiscono.
+- Reset `0x80F3A001` e `ResetDspOperationalState` azzerano anche `dspAxYieldPending`/`dspAxYieldReadyTb`/`dspAxYieldTokenCount` (quest'ultimo solo con `clearCounters`).
+
+### Test
+- `tests/test_audio_ax.cpp`: aggiunto `TestAxMailProtocol` (CONTINUE no-op; boot params -> `DSP_INIT 0xDCD10000`; BABE+addr -> `DSP_YIELD 0xDCD10002` ritardato e non `DSP_RESUME`; `MAIL_RESUME` -> `DSP_RESUME 0xDCD10001`; `MAIL_NEW_UCODE` + boot -> secondo INIT; `MAIL_RESET` -> boot sync `0x8071FEED`; con AI DMA armato il gate trattiene AIDINT finche' lo YIELD non viene consumato).
+- `ctest --test-dir build -C Release -E "rel_loader|codegen_split"`: 16/16 passati (incluso `audio_ax`, `reuc_gpu`).
+
+### Verifica run `reuc_si19` (adaptiva, `WII_DIAG_STATE=1`, D3D12, `UC_DX_SPEC_SYNC=1`)
+- Nessun `SOSPETTO BLOCCO`: menu 96 s -> carriera 102 s -> difficolta' 108 s -> nero 114 s -> intro gara 132-156 s -> HUD gara/polizia 174 s -> inseguimento 198 s; driver `race_hold_done` a 208 s, exit 0.
+- `[DSPSTAT]` finale: `bootSync=3 initTok=2 axResume=0 (contatore ripartito) asndCmd=0 replyDeliv=0 csr=0x00000910 outMails=0 aiDma=45694 aiSamples=8773248 aiNz=6598433 aiPeak=32768 aiRms=3832.955624` -> re-init audio completata (bootSync 3, init token 2), audio AI non silenzioso.
+- `[reuc] stats`: `draws=13961725 verts=85298060 skipped=0 drawErr=0 copyErr=1480 palErr=0 presents=4280 copies=76374 texDecodes=1720 validation=0`; nessun `[WARN]/[ERROR]` nel log. Screenshot `reuc_156/174/198.bmp` mostrano gara reale 3D con auto, HUD velocita'/minimappa, avviso "Fuggi dalla polizia!" e inseguimento.
+- Nota: il driver adattivo non invia input in gara; l'auto avanza da sola fino a schiantarsi (velocita' 60 -> 4 km/h, timer 0.00 -> 9.19 in ~24 s reali, gioco piu' lento del tempo reale su host).
+
+### Aperto / da fare
+- `copyErr=1480` durante la gara: `[reuc] EFB copy error: Invalid DirectX EFB copy rectangle` (valid_region renderer richiede x<640,y<480,w<=640-x,h<=480-y). Le copie vengono scartate senza impatto visivo evidente sugli screenshot; da indagare se sono rettangoli oltre 640x480/zero o mismatch EFB.
+- `src/runtime/native_main.cpp` contiene ancora l'instrumentazione temporanea `WII_DIAG_STATE` (`[DIAGSTATE]`/`[THREAD]`/`[STACK]`/`[ALARM]`/`[DSPSTAT]`): rimuovere prima della consegna finale.
+- Input in gara non ancora pilotato dal driver (acceleratore/sterzo/freni), completamento gara, salvataggio/caricamento e parita' visiva 1:1 vs Dolphin restano da verificare.
+
+## Sessione 2026-12-29 (seguito): gameplay, blow-up fisica, frame pacing (si20..si35)
+
+### Percorso raggiunto
+- `reuc_si20`..`reuc_si33`: creazione alias (tastiera) -> CARRIERA -> difficolta' -> salvataggio NAND -> caricamento -> gara reale con HUD, polizia, collisione, Arrestato, MISSIONE FALLITA. Il salvataggio scrive `nand/title/00010000/52583959/data/ANFS U` (868352 B) e `banner.bin` (29344 B) via IPC `/dev/fs`.
+- Il driver adattivo `tools/scratch/si_adaptive.py` guida il gioco; classificazione schermate con guard `race_hud` (`mean >= 15.0`) per evitare falsi positivi sui frame neri.
+
+### Blow-up fisica in gara (causa confermata)
+- Sintomo: dopo pochi secondi di gara 3D sparisce (schermo nero/HUD soltanto), velocita' ~1850-1870 km/h, proiezione NaN.
+- Causa radice: il gioco clampa il dt di frame a ~64 ms; a 13-15 fps host il frame dura 67-77 ms -> dt guest = 64 ms (4x il frame Wii da 16.7 ms) -> integrazione fisica esplode. Non e' un bug di emulazione CPU/GPU: gli stessi input a dt corretto restano stabili.
+- Evidenza decisiva `reuc_si32` (scala fissa 0.25, `time_scale.cfg`): gara visibile fino a collisione -> Arrestato -> MISSIONE FALLITA, `skipped=0`, timer a ~0.24x tempo reale, 30 present/2 s (15 fps), exit pulito.
+- `si33` (scala 0.5) invalido: il blow-up avveniva a scala 1.0 prima che il driver scrivesse il file. `si32` prova il budget 1/60; 1/30 resta non testato.
+
+### Frame pacing adattivo (implementato)
+- `include/wii_types.hpp`: `g_WiiTimeScale` atomico sempre attivo; `GetTimeBaseTicks()` integra il tempo reale per la scala corrente (nessun ifdef). Time Base, timer, DMA AI e scadenze guest seguono la scala.
+- `include/frame_pacing.hpp` (nuovo): `kGuestFrameBudgetSec = 1/60`, `kMinTimeScale = 0.05`, `PacingScaleForWork(workSec)` (lavoro <= budget/NaN/negativo -> 1.0; altrimenti clamp(budget/work, 0.05, 1.0)); `FramePacer::OnPresent()` misura il tempo CPU del thread di gioco via `QueryThreadCycleTime` con calibrazione QPC (~5 ms spin) una tantum. Esclude le attese, quindi i menu (60 fps) restano a scala 1.0; intro/gara (60-69 ms/present) scendono a ~0.24-0.28.
+- `include/reuc_gx_bridge.hpp`: membro `FramePacer pacer_`; `submitCopy()` chiama `pacer_.OnPresent()` solo sui present riusciti (dopo render). La scala viene scritta in `g_WiiTimeScale`.
+- `include/audio_xaudio2.hpp`: `StreamSamples()` imposta `SetFrequencyRatio` della source voice a `clamp(g_WiiTimeScale, 0.05, 1.0)` con isteresi 0.03 (`lastFreqRatio`), cosi' la riproduzione a `s*48 kHz` segue la produzione DMA AI a scala `s`. Verifica uditiva live non ancora fatta.
+- Test: `testFramePacing()` in `tests/test_reuc_gpu.cpp` (9 casi `PacingScaleForWork` + `FramePacer` a lavoro minimo -> scala 1). `reuc_gpu`: 274 CPU/bridge/FIFO + 38 GPU = 312 controlli; `ctest` 16/16.
+- Pulizia strumentazione temporanea: rimossi `WII_DIAG_STATE`/`[DIAGSTATE]`/`[THREAD]`/`[STACK]`/`[QUEUE]`/`[ALARM]`/`[DSPSTAT]`, polling `time_scale.cfg`, `WII_TIME_SCALE_DIAG` e tutte le misure TEMP-PROF (`br`/`sub`, `usBp`/`usLayout`/`accum_*`/`render_calls`/`draws_submitted`/`ProfScopeR`). Restano telemetria preesistente `prof gxcyc...`, contatori DMA AI, riga base `[reuc] stats`, log `[DIAG]`/`[OK]`/`[DSP]`, `UC_DX_SPEC_SYNC`.
+
+### Salvataggio intermittente (flaky, causa ignota)
+- `si34`: bloccato sulla seconda schermata "Salvataggio. Non toccare..." (t=114..220); NAND completo (ANFS U 868352 B + banner.bin), IPC log 84 righe come si32, present ~20 fps, tap A ricevuti; nessun WARN/ERROR. Ucciso manualmente.
+- `si34b` (scala 0.5): bloccato sulla prima schermata di salvataggio fino a `SI_MAX_SECONDS=800`; ANFS U troncato a 851968 B (52x16384, manca l'ultimo blocco), niente banner.bin; IPC log 82 righe, ultima open ANFS U senza riapertura/banner.bin; present ~20 fps, A ricevuti.
+- `si31`/`si32`/`si33` passano il salvataggio: il blocco non e' deterministico. Sospetto thread/fiber guest o race di timing nel salvataggio; non indagato oltre (servirebbe re-instrumentare lo stato thread).
+
+### Verifica in corso
+- `si35` (avvio automatico, `SI_RACE_HOLD=120 SI_MAX_SECONDS=800`, `SI_RACE_SCALE` non impostato, nuovo `Game_Native` con pacing adattivo): esito da registrare. Se il salvataggio passa e la gara resta visibile fino a MISSIONE FALLITA con `skipped=0` e exit 0, il pacing adattivo e' verificato a budget 1/60.
+
+### Limiti noti aggiuntivi
+- Salvataggio intermittente (vedi sopra).
+- Pacing adattivo: verifica live in corso; scala 0.5/1/30 non testata; `SetFrequencyRatio` non verificato all'ascolto.
+- `copyErr=1480` (rettangoli copia EFB fuori valid_region durante la gara) ancora da indagare; copia depth EFB non implementata; parita' visiva 1:1 vs Dolphin non ancora fatta su tutte le schermate.
+
+## Licenza e attribuzione
+- `LICENSE.reuc-recomp` (GPL-3.0) copiato in root; ogni header portato cita il commit ReUC `d5b1cc6dd7b72499a075814f61c52c39cec92f74` e il file originale.
+- WiiRecomp non ha ancora una licenza scelta: decidere la compatibilita' (GPL-3.0) prima di distribuire.
+
+## File utili
+- Header portati: `include/reuc_gx.hpp`, `include/reuc_native_tev.hpp`, `include/reuc_shaders_data.hpp`, `include/reuc_d3d12_renderer.hpp`, `include/reuc_gx_bridge.hpp`; RVZ: `include/rvz_reader.hpp` (integrato in `DiscImageReader`), CPU/FP: `include/ppc_fpu.hpp`.
+- Shader/patch/script: `tools/reuc_shaders/` (`smoke_static_texcoord.patch`, `tev_indirect_disabled_stage.patch`, `embed_smoke_vs.py`, `embed_smoke_ps.py`).
+- Test: `tests/test_reuc_gpu.cpp` (registrato, `reuc_gpu`); `tests/test_rvz.cpp` (manuale, non registrato in CMake).
+- Runtime/init/screenshot: `src/runtime/native_main.cpp`; GX: `include/gx_fifo.hpp`.
+- Originale ReUC (riferimento pulito): `C:\Users\Valerio\Desktop\reuc-recomp\renderer\d3d12_renderer.cpp`, `renderer\shaders\smoke.slang`, `renderer\shaders\tev.slang`.
+- `tools/scratch/`: script manuali di debug lasciati come sono (non tracciati; `input_lateA.txt` usato per le run NFS).
+- Convenzione test: `Step` non azzera `*outReturned`; inizializzare `returned=false`.
+- `WII_RENDER_SCALE` default 1.0 (clamp 0.5..6), aspect 16/9, output 1904x1041 a scala 1.0; EFB 1280x960.
+- Il PC era stato spento con `Stop-Computer -Force` dopo il salvataggio del file precedente; i workdir temporanei delle run (`%TEMP%\opencode\reuc_*`) sono stati ripuliti dal sistema, restano le metriche riportate sopra.

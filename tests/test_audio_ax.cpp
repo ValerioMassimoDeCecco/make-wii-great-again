@@ -209,6 +209,116 @@ void TestAiRate() {
     std::printf("ok: AI rate\n");
 }
 
+void SendDspMail(uint32_t w) { g_Memory.HandleMMIO_Write(0xCC005000u, w, 4u); }
+
+uint32_t PopDspMail() {
+    uint32_t hi = g_Memory.HandleMMIO_Read(0xCC005004u, 2u) & 0xFFFFu;
+    uint32_t lo = g_Memory.HandleMMIO_Read(0xCC005006u, 2u) & 0xFFFFu;
+    // Ack IRQ DSP come l'handler guest: scrive (csr & ~0x29) | 0x80.
+    uint16_t csr = (uint16_t)(g_Memory.HandleMMIO_Read(0xCC00500Au, 2u) & 0xFFFFu);
+    g_Memory.HandleMMIO_Write(0xCC00500Au, (uint16_t)((csr & ~0x29u) | 0x80u), 2u);
+    return (hi << 16) | lo;
+}
+
+void BootAxTask() {
+    SendDspMail(0x80F3A001u);
+    SendDspMail(0x80F3D001u);
+    SendDspMail(0x00000010u); // vettore
+    CHECK(g_Memory.dspTaskBooted);
+    CHECK(g_Memory.dspInitMailArmed);
+}
+
+void TestAxMailProtocol() {
+    ClearRegion();
+    g_Memory.disc.isOpen = true;
+    g_Memory.ResetDspOperationalState(true);
+    g_Memory.aiDmaArmed = false;
+    g_Memory.dspCsr = 0x0910;
+    g_Memory.dspIromBootPending = false;
+    std::memset(g_Memory.mmioStore, 0, sizeof(g_Memory.mmioStore));
+
+    // MAIL_CONTINUE a vuoto: nessun effetto.
+    SendDspMail(0xCDD10003u);
+    CHECK(g_Memory.dspOutMails.empty());
+
+    // Boot AX: i parametri 0x80F3D001 + vettore armano DSP_INIT dopo 4000 tick TB.
+    BootAxTask();
+    g_Memory.ServiceDspMailbox(g_Memory.dspInitReadyTb - 1u);
+    CHECK(g_Memory.dspOutMails.empty());
+    g_Memory.ServiceDspMailbox(g_Memory.dspInitReadyTb);
+    CHECK(g_Memory.dspOutMails.size() == 1);
+    CHECK((g_Memory.dspCsr & 0x0080u) != 0u);
+    CHECK(PopDspMail() == 0xDCD10000u);
+    CHECK((g_Memory.dspCsr & 0x0080u) == 0u);
+
+    // BABE + addr: cmdlist processata, poi DSP_YIELD ritardato (non DSP_RESUME).
+    W16(CMD_ADDR, 0x000Eu);
+    SendDspMail(0xBABE0080u);
+    SendDspMail(CMD_ADDR);
+    CHECK(g_Memory.dspAxResumeCount == 1);
+    CHECK(g_Memory.dspAxYieldPending);
+    CHECK(!g_Memory.dspResumeArmed);
+    const uint64_t yieldReady = g_Memory.dspAxYieldReadyTb;
+    g_Memory.ServiceDspMailbox(yieldReady - 1u);
+    CHECK(g_Memory.dspOutMails.empty());
+    g_Memory.ServiceDspMailbox(yieldReady);
+    CHECK(g_Memory.dspOutMails.size() == 1);
+    CHECK((g_Memory.dspCsr & 0x0080u) != 0u);
+    CHECK(PopDspMail() == 0xDCD10002u);
+    CHECK(g_Memory.dspAxYieldTokenCount == 1);
+    CHECK(!g_Memory.dspAxYieldPending);
+
+    // MAIL_CONTINUE: DSP pronta per la prossima cmdlist, task resta booted.
+    SendDspMail(0xCDD10003u);
+    CHECK(g_Memory.dspTaskBooted);
+    CHECK(g_Memory.dspOutMails.empty());
+
+    // MAIL_RESUME: AX conferma con DSP_RESUME dopo 1500 tick.
+    SendDspMail(0xCDD10000u);
+    CHECK(g_Memory.dspResumeArmed);
+    g_Memory.ServiceDspMailbox(g_Memory.dspResumeReadyTb - 1u);
+    CHECK(g_Memory.dspOutMails.empty());
+    g_Memory.ServiceDspMailbox(g_Memory.dspResumeReadyTb);
+    CHECK(PopDspMail() == 0xDCD10001u);
+    CHECK(g_Memory.dspResumeCount == 1);
+
+    // MAIL_NEW_UCODE: task smontato, i nuovi parametri di boot ri-emettono DSP_INIT.
+    SendDspMail(0xCDD10001u);
+    CHECK(!g_Memory.dspTaskBooted);
+    BootAxTask();
+    g_Memory.ServiceDspMailbox(g_Memory.dspInitReadyTb);
+    CHECK(PopDspMail() == 0xDCD10000u);
+    CHECK(g_Memory.dspInitTokenCount == 2);
+
+    // MAIL_RESET: task smontato e il ROM rimanda il boot sync 0x8071FEED per la re-init.
+    SendDspMail(0xCDD10002u);
+    CHECK(!g_Memory.dspTaskBooted);
+    CHECK(!g_Memory.dspAxYieldPending && !g_Memory.dspResumeArmed && !g_Memory.dspInitMailArmed);
+    CHECK(g_Memory.dspOutMails.size() == 1);
+    CHECK(PopDspMail() == 0x8071FEEDu);
+
+    // Cancel durante streaming: con AI DMA attivo lo YIELD resta in volo oltre il DMA
+    // e il gate DSP trattiene AIDINT finche' il token non viene consumato.
+    BootAxTask();
+    g_Memory.ServiceDspMailbox(g_Memory.dspInitReadyTb);
+    CHECK(PopDspMail() == 0xDCD10000u);
+    g_Memory.HandleMMIO_Write(0xCC005036u, 0x8020u, 2u); // AI DMA on, 0x400 byte
+    CHECK(g_Memory.aiDmaArmed);
+    SendDspMail(0xBABE0080u);
+    SendDspMail(CMD_ADDR);
+    CHECK(g_Memory.dspAxResumeCount == 2);
+    CHECK(g_Memory.dspAxYieldPending);
+    g_Memory.ServiceDspMailbox(g_Memory.aiDmaReadyTb);
+    CHECK((g_Memory.dspCsr & 0x0008u) == 0u); // AIDINT trattenuto
+    CHECK(g_Memory.dspOutMails.empty());
+    g_Memory.ServiceDspMailbox(g_Memory.dspAxYieldReadyTb);
+    CHECK(PopDspMail() == 0xDCD10002u);
+    g_Memory.ServiceDspMailbox(g_Memory.aiDmaReadyTb);
+    CHECK((g_Memory.dspCsr & 0x0008u) != 0u); // AIDINT consegnato dopo il token
+    g_Memory.aiDmaArmed = false;
+    std::printf("ok: AX mail protocol\n");
+}
+
 } // namespace
 
 int main() {
@@ -221,6 +331,7 @@ int main() {
     TestSurroundAux();
     TestAramDma();
     TestAiRate();
+    TestAxMailProtocol();
     std::printf("ALL AUDIO TESTS PASSED\n");
     return 0;
 }

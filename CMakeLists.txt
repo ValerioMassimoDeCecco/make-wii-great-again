@@ -137,6 +137,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game.cpp")
             ${WII_XINPUT}
             bcrypt
             winmm
+            hid
+            setupapi
         )
     endif()
     if(MSVC AND WII_GAME_MAP)
@@ -253,7 +255,7 @@ if(WII_BUILD_TESTS)
     add_executable(test_wiimote_feedback tests/test_wiimote_feedback.cpp tests/dummy_memory.cpp)
     target_include_directories(test_wiimote_feedback PRIVATE include)
     if(WIN32)
-        target_link_libraries(test_wiimote_feedback PRIVATE bcrypt ${WII_XINPUT})
+        target_link_libraries(test_wiimote_feedback PRIVATE bcrypt ${WII_XINPUT} hid setupapi)
     else()
         target_link_libraries(test_wiimote_feedback PRIVATE ${WII_CRYPTO} Threads::Threads)
     endif()
@@ -309,6 +311,12 @@ if(WII_BUILD_TESTS)
         target_include_directories(test_gx_d3d12_gpu PRIVATE include)
         target_link_libraries(test_gx_d3d12_gpu PRIVATE d3d12 dxgi d3dcompiler)
         add_test(NAME gx_d3d12_gpu COMMAND test_gx_d3d12_gpu)
+        # GPU portata da ReUC-Recomp: conversione pixel-format copie EFB su D3D12 (skip 77 senza device).
+        add_executable(test_reuc_gpu tests/test_reuc_gpu.cpp)
+        target_include_directories(test_reuc_gpu PRIVATE include)
+        target_link_libraries(test_reuc_gpu PRIVATE d3d12 dxgi d3dcompiler user32)
+        add_test(NAME reuc_gpu COMMAND test_reuc_gpu)
+        set_tests_properties(reuc_gpu PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 
     # Coerenza degli hook libc risolti per firma (cluster heap tutto HLE o tutto guest).
@@ -390,6 +398,6 @@ if(WII_BUILD_TESTS)
         rel_runtime_compile_check test_codegen_split
     )
     if(WIN32)
-        add_dependencies(WiiRecomp_Tests test_gx_d3d12 test_gx_d3d12_gpu)
+        add_dependencies(WiiRecomp_Tests test_gx_d3d12 test_gx_d3d12_gpu test_reuc_gpu)
     endif()
 endif()

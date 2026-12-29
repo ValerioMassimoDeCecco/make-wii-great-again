@@ -32,6 +32,7 @@
 #include "wii_types.hpp"
 #include "wbfs_reader.hpp"
 #include "mii_data.hpp"
+#include "guest_mem_epoch.hpp"
 
 namespace WiiPort {
 
@@ -118,12 +119,14 @@ public:
         uint8_t top1 = (addr >> 24) & 0xF8;
         if (top1 == 0x00 || top1 == 0x80 || top1 == 0xC0 || top1 == 0xE0) {
             uint32_t off = guestMem1Size ? (addr & (uint32_t)(guestMem1Size - 1)) : addr;
-            return (guestMem1 && off + len <= guestMem1Size) ? (guestMem1 + off) : nullptr;
+            if (guestMem1 && off + len <= guestMem1Size) { TouchMem1(off, len); return guestMem1 + off; }
+            return nullptr;
         }
         uint8_t top2 = (addr >> 24) & 0xFC;
         if (top2 == 0x10 || top2 == 0x90 || top2 == 0xD0) {
             uint32_t off = guestMem2Size ? (addr & (uint32_t)(guestMem2Size - 1)) : addr;
-            return (guestMem2 && off + len <= guestMem2Size) ? (guestMem2 + off) : nullptr;
+            if (guestMem2 && off + len <= guestMem2Size) { TouchMem2(off, len); return guestMem2 + off; }
+            return nullptr;
         }
         return nullptr;
     }
@@ -184,13 +187,50 @@ public:
                 return 1;
             }
             case 0x8D: { // DVDLowUnencryptedRead (offset disco fisico)
-                if (in && inLen >= 12 && out && outLen > 0) {
-                    uint32_t rdLen = BE32(in + 4);
-                    uint64_t rdOff = (uint64_t)BE32(in + 8) << 2;
-                    uint32_t n = std::min<uint32_t>(rdLen, outLen);
-                    disc->ReadDisc(rdOff, out, n);
+                // Semantica IOS / drive DVD (Error #001):
+                //  - solo gli intervalli "system area" e i due intervalli di probe
+                //    sono indirizzabili; fuori da essi -> SecurityError (32).
+                //  - nei due intervalli di probe una lettura oltre la fine del disco
+                //    produce DriveError (2) con codice BlockOOB 0x00052100, che il
+                //    gioco legge subito dopo con DVDLowRequestError (0xE0).
+                lastError = 0;
+                if (!in || inLen < 12) return 32; // SecurityError
+                uint32_t rdLen = BE32(in + 4);
+                uint32_t position = BE32(in + 8);
+                uint32_t end = position + (rdLen >> 2);
+                struct DiscRange { uint32_t start, end; bool error001; };
+                static const DiscRange kValidRanges[3] = {
+                    {0x00000000u, 0x00014000u, false},
+                    {0x460A0000u, 0x460A0008u, true},
+                    {0x7ED40000u, 0x7ED40008u, true},
+                };
+                bool matched = false;
+                bool error001 = false;
+                for (const auto& r : kValidRanges) {
+                    if (r.start <= position && position <= r.end && r.start <= end && end <= r.end) {
+                        matched = true;
+                        error001 = r.error001;
+                        break;
+                    }
                 }
-                return 1;
+                if (!matched) return 32; // SecurityError
+                uint64_t byteOff = (uint64_t)position << 2;
+                uint64_t discSize = disc->discLogicalSize;
+                if (error001 && (discSize == 0 || byteOff + rdLen > discSize)) {
+                    lastError = 0x00052100u; // DriveError::BlockOOB
+                    return 2;                // DriveError
+                }
+                if (out && outLen > 0 && rdLen > 0) {
+                    uint32_t n = std::min<uint32_t>(rdLen, outLen);
+                    disc->ReadDisc(byteOff, out, n);
+                }
+                return 1; // Success
+            }
+            case 0xA4: { // DVDLowReportKey - rifiutato dal drive retail (rilevamento emulatore)
+                // Il drive retail risponde con DEINT + InvalidCommand (0x52000): il gioco
+                // interroga subito dopo DVDLowRequestError (0xE0) e si aspetta 0x52000/0x53100.
+                lastError = 0x00052000u; // DriveError::InvalidCommand
+                return 2;                // DriveError
             }
             case 0x88: // DVDLowGetCoverRegister -> 0x02 = disc present, cover closed
             case 0x7A: { // DVDLowGetStatusRegister
@@ -198,6 +238,7 @@ public:
                 return 1;
             }
             case 0xE0: { // DVDLowRequestError
+                // Byte alto = stato drive (0 = Ready), resto = codice errore dell'ultimo comando.
                 if (out && outLen >= 4) PutBE32(out, lastError);
                 lastError = 0;
                 return 1;
@@ -834,7 +875,7 @@ public:
     }
 
     void PushLog(const std::string& s) {
-        if (btLogCount < 4000) {
+        if (btLogCount < 400) {
             ++btLogCount;
             debugLogs.push_back(s);
         }
@@ -1616,6 +1657,16 @@ public:
             default:   WriteAccel(4); WriteExt6(7); pkt[1] = 0x35; totalSize = 23; break;
         }
         pkt.resize(totalSize);
+        if (pad.buttons != 0) {
+            static int s_btnPush = 0;
+            if (s_btnPush < 12) {
+                ++s_btnPush;
+                char pb[160];
+                snprintf(pb, sizeof(pb), "[BTPUSH] #%d push=%llu btn=0x%04X mode=0x%02X len=%u q=%zu",
+                    s_btnPush, (unsigned long long)periodicPushes, pad.buttons, reportMode, (unsigned)totalSize, aclInQueue.size());
+                PushLog(pb);
+            }
+        }
         if (aclInQueue.size() < 4) {
             PushAclL2cap(intrDcid, pkt);
             ++periodicPushes;
@@ -2881,12 +2932,14 @@ private:
         uint8_t top1 = (addr >> 24) & 0xF8;
         if (top1 == 0x00 || top1 == 0x80 || top1 == 0xC0 || top1 == 0xE0) {
             uint32_t off = addr & (uint32_t)(m1Sz - 1);
-            return (mem1 && off + len <= m1Sz) ? (mem1 + off) : nullptr;
+            if (mem1 && off + len <= m1Sz) { TouchMem1(off, len); return mem1 + off; }
+            return nullptr;
         }
         uint8_t top2 = (addr >> 24) & 0xFC;
         if (top2 == 0x10 || top2 == 0x90 || top2 == 0xD0) {
             uint32_t off = addr & (uint32_t)(m2Sz - 1);
-            return (mem2 && off + len <= m2Sz) ? (mem2 + off) : nullptr;
+            if (mem2 && off + len <= m2Sz) { TouchMem2(off, len); return mem2 + off; }
+            return nullptr;
         }
         return nullptr;
     }
@@ -4560,12 +4613,14 @@ inline uint8_t* TranslatePtr(uint8_t* mem1, size_t m1Sz, uint8_t* mem2, size_t m
     uint8_t top1 = (addr >> 24) & 0xF8;
     if (top1 == 0x00 || top1 == 0x80 || top1 == 0xC0 || top1 == 0xE0) {
         uint32_t off = addr & (uint32_t)(m1Sz - 1);
-        return (mem1 && off + len <= m1Sz) ? (mem1 + off) : nullptr;
+        if (mem1 && off + len <= m1Sz) { TouchMem1(off, len); return mem1 + off; }
+        return nullptr;
     }
     uint8_t top2 = (addr >> 24) & 0xFC;
     if (top2 == 0x10 || top2 == 0x90 || top2 == 0xD0) {
         uint32_t off = addr & (uint32_t)(m2Sz - 1);
-        return (mem2 && off + len <= m2Sz) ? (mem2 + off) : nullptr;
+        if (mem2 && off + len <= m2Sz) { TouchMem2(off, len); return mem2 + off; }
+        return nullptr;
     }
     return nullptr;
 }
@@ -4991,6 +5046,17 @@ public:
             uint8_t* dst = TranslatePtr(mem1, m1Sz, mem2, m2Sz, preq.outGuestAddr, preq.outLen);
             uint32_t copied = (uint32_t)std::min<size_t>(pkt.size(), preq.outLen);
             if (dst && copied > 0) std::memcpy(dst, pkt.data(), copied);
+            if (pkt.size() >= 12 && pkt[8] == 0xA1 && (pkt[10] | pkt[11]) != 0) {
+                static int s_btnDel = 0;
+                if (s_btnDel < 12) {
+                    ++s_btnDel;
+                    char db[160];
+                    snprintf(db, sizeof(db), "[BTDEL] #%d len=%u rep=0x%02X btn=0x%02X%02X dst=%s req=%s",
+                        s_btnDel, (unsigned)pkt.size(), pkt[9], pkt[10], pkt[11],
+                        HexStr(preq.outGuestAddr).c_str(), HexStr(preq.reqAddr).c_str());
+                    usbBtDevice->PushLog(db);
+                }
+            }
             if (IPCRequest* req = reinterpret_cast<IPCRequest*>(TranslatePtr(mem1, m1Sz, mem2, m2Sz, preq.reqAddr, sizeof(IPCRequest)))) {
                 req->ret = (int32_t)WII_BYTESWAP32(copied);
                 outReadyReqs.push_back(preq.reqAddr);

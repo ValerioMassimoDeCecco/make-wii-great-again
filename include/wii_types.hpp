@@ -70,19 +70,28 @@ inline const char kWiiBuildCommit[] = WII_STR(WII_BUILD_COMMIT);
 inline std::string BuildCommit() { return kWiiBuildCommit; }
 
 
+// Scala il tempo guest (Time Base, timer, DMA AI, scadenze) per mantenere il passo
+// quando il lavoro host per frame supera il budget di un frame Wii.
+inline std::atomic<double> g_WiiTimeScale{1.0};
+
 inline uint64_t GetTimeBaseTicks() {
 #ifdef _WIN32
     static LARGE_INTEGER freq;
     static bool init = (QueryPerformanceFrequency(&freq), true);
     LARGE_INTEGER counter;
     QueryPerformanceCounter(&counter);
-    return (uint64_t)((double)counter.QuadPart * (60750000.0 / (double)freq.QuadPart));
+    const double raw = (double)counter.QuadPart * (60750000.0 / (double)freq.QuadPart);
 #else
     using namespace std::chrono;
     static const auto start = steady_clock::now();
-    const auto ns = duration_cast<nanoseconds>(steady_clock::now() - start).count();
-    return (uint64_t)((double)ns * 0.06075);
+    const double raw = (double)duration_cast<nanoseconds>(steady_clock::now() - start).count() * 0.06075;
 #endif
+    static double baseRaw = raw, baseTb = 0.0, curScale = g_WiiTimeScale.load(std::memory_order_relaxed);
+    const double sc = g_WiiTimeScale.load(std::memory_order_relaxed);
+    baseTb += (raw - baseRaw) * curScale;
+    baseRaw = raw;
+    curScale = sc;
+    return (uint64_t)baseTb;
 }
 
 // Rappresentazione del registro a 64-bit / Paired-Single SIMD (modello Broadway PSE=1)
@@ -140,6 +149,7 @@ struct alignas(64) PPCContext {
     uint32_t     srr1;
     uint32_t     sprg[4];
     uint32_t     dec;
+    uint32_t     asr;
     uint32_t     ear;
     uint32_t     hid0;
     uint32_t     hid1;
@@ -150,10 +160,13 @@ struct alignas(64) PPCContext {
     uint32_t     dmal;
     uint32_t     sdr1;
     uint32_t     l2cr;
-    uint32_t     bat[16];
+    uint32_t     bat[32]; // IBAT0-7 (528..535, 560..567), DBAT0-7 (536..543, 568..575)
+    uint32_t     sprMisc[128]; // storage SPR 896..1023 (perf/thermal/debug; vedi PPC_IsMiscSpr)
     uint32_t     sr[16];
     uint32_t     reserveAddr;
     bool         reserved;
+    uint32_t     lockedCacheTag[512];
+    bool         lockedCacheValid[512];
 
     // Reset dello stato della CPU
     void Reset() {
@@ -175,6 +188,7 @@ struct alignas(64) PPCContext {
         srr1 = 0;
         std::memset(sprg, 0, sizeof(sprg));
         dec = 0;
+        asr = 0;
         ear = 0;
         hid0 = 0;
         hid1 = 0;
@@ -186,9 +200,12 @@ struct alignas(64) PPCContext {
         sdr1 = 0;
         l2cr = 0;
         std::memset(bat, 0, sizeof(bat));
+        std::memset(sprMisc, 0, sizeof(sprMisc));
         std::memset(sr, 0, sizeof(sr));
         reserveAddr = 0;
         reserved = false;
+        std::memset(lockedCacheTag, 0, sizeof(lockedCacheTag));
+        std::memset(lockedCacheValid, 0, sizeof(lockedCacheValid));
     }
 
     // Helper per estrarre e impostare campi CR (cr0..cr7)
