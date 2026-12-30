@@ -199,3 +199,25 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - Convenzione test: `Step` non azzera `*outReturned`; inizializzare `returned=false`.
 - `WII_RENDER_SCALE` default 1.0 (clamp 0.5..6), aspect 16/9, output 1904x1041 a scala 1.0; EFB 1280x960.
 - Il PC era stato spento con `Stop-Computer -Force` dopo il salvataggio del file precedente; i workdir temporanei delle run (`%TEMP%\opencode\frame_*`) sono stati ripuliti dal sistema, restano le metriche riportate sopra.
+
+## Sessione 2026-12-30 (seguito): Studio allineato al root, README bilingue, release 0.5.1 hotfix
+
+### Fix compilazione Studio Windows (commit `29cc69c`)
+- Sintomo: `Ricompila in EXE` da Studio falliva su MinGW con `undefined reference to '__imp__SetupDiDestroyDeviceInfoList'` da `InputManager::StartDualSenseReader`.
+- Causa: il template CMake embedded in `src/gui/main_gui.cpp` (`WriteWorkspaceCMakeLists`) linkava `d3d12 dxgi d3dcompiler ${WII_XAUDIO2} ${WII_XINPUT} bcrypt winmm` ma mancava `hid setupapi` rispetto al `CMakeLists.txt` root; inoltre `PrepareStudioWorkspace` con `.studio-ready` valido non riscriveva `CMakeLists.txt`, quindi i workspace gia' estratti restavano col template vecchio.
+- Fix: aggiunti `hid setupapi` al `target_link_libraries(Game_Native ...)` del template; `PrepareStudioWorkspace` quando il commit combacia chiama comunque `WriteWorkspaceCMakeLists(ws)`. Il template Qt Linux (`main_gui_qt.cpp`) era gia' coerente e non e' stato toccato.
+- Verifica: workspace test `%TEMP%\opencode\ws_link_test` con `include/*.hpp`, `src/runtime/native_main.cpp`, template estratto e stub con marcatore `file principale` + `WiiPort::g_GameContext`: `cmake --build ... --target Game_Native` linka pulito (`Release/stub.exe`, 6008915 B) con `-ld3d12 -ldxgi -ld3dcompiler -lxaudio2_8 -lxinput1_4 -lbcrypt -lwinmm -lhid -lsetupapi`. `WiiRecomp_Studio` compila `main_gui.cpp` con MinGW; il link MinGW fallisce per `rsrc merge failure: multiple non-default manifests` (limitazione risorse MinGW preesistente; release ufficiale MSVC).
+- Nota ambiente: toolchain LLVM-MinGW usata nelle sessioni precedenti non e' piu' presente; PATH attuale usa WinLibs MinGW-w64 POSIX UCRT g++ 16.2.0 + Ninja + CMake. `build/` locale ha cache stale su LLVM-MinGW: usare dir temporanea o riconfigurare.
+
+### README bilingue (commit `ce8870f`, `2d3749e`, `5e2dd60`)
+- `README.md` inglese + `README.it.md` italiano, selettore lingua, logo `assets/logo.jpeg`, badge Windows/Linux + Community Fluxer (`https://fluxer.gg/sdpwEuee`), solo Need for Speed: Undercover come titolo di riferimento; rimossi FIFA 15 e Choices.
+
+### Release 0.5.1 hotfix (commit `b71648e`, tag `v0.5.1`)
+- `src/gui/studio_version.hpp`: `kStudioVersion = "0.5.1"` (la CI rifiuta tag diversi da `v<kStudioVersion>` e accetta solo `d.d.d`; `v0.5.0` esisteva gia', quindi hotfix come nuova patch).
+- `.github/release-notes/v0.5.1.md`: note hotfix (fix link `hid setupapi`, rewrite template workspace, README bilingue).
+- README aggiornati a `0.5.1` nella sezione procedura di release.
+- Push `main` (`29cc69c..b71648e`) + tag annotato `v0.5.1`; workflow `windows-build.yml` su tag esegue `build`, `appimage`, `release-assets` (pubblica `WiiRecomp_Studio_Setup.exe` e `WiiRecomp_Studio-x86_64.AppImage`).
+- Non verificato: esito CI/release (nessun `gh` autenticato in locale) e smoke test reale di ricompilazione con l'installer MSVC 0.5.1.
+
+### Prossimo passo
+- Controllare run GitHub Actions del tag `v0.5.1` e presenza asset in Releases; provare `Ricompila in EXE` con Studio 0.5.1 e MinGW su NFS.
