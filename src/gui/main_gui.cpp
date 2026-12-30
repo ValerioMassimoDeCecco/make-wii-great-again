@@ -630,7 +630,9 @@ static bool PrepareStudioWorkspace(const std::filesystem::path& ws) {
         std::string commit;
         std::getline(rf, commit);
         if (!commit.empty() && commit.back() == '\r') commit.pop_back();
-        if (commit == WiiPort::BuildCommit()) return true;
+        // Riscrive sempre il template: un workspace gia' estratto deve ricevere
+        // le stesse librerie/target del CMakeLists root aggiornato.
+        if (commit == WiiPort::BuildCommit()) return WriteWorkspaceCMakeLists(ws);
     }
     if (!ExtractEmbeddedRuntime(ws) || !WriteWorkspaceCMakeLists(ws)) return false;
     std::ofstream marker(ready, std::ios::binary | std::ios::trunc);
@@ -705,7 +707,7 @@ if(WII_GAME_MAIN_SOURCE)
     if(MSVC)
         target_compile_options(Game_Native PRIVATE /bigobj /MP)
     endif()
-    target_link_libraries(Game_Native PRIVATE d3d12 dxgi d3dcompiler ${WII_XAUDIO2} ${WII_XINPUT} bcrypt winmm)
+    target_link_libraries(Game_Native PRIVATE d3d12 dxgi d3dcompiler ${WII_XAUDIO2} ${WII_XINPUT} bcrypt winmm hid setupapi)
 endif()
 )CMAKE";
     std::ofstream f(ws / "CMakeLists.txt", std::ios::binary | std::ios::trunc);
