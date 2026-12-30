@@ -298,7 +298,7 @@ bool IsDevicePathQ(const QString& path) {
 
 bool IsSupportedWiiInput(const std::filesystem::path& p) {
     QString ext = QString::fromStdString(p.extension().string()).toLower();
-    if (ext == QStringLiteral(".dol") || ext == QStringLiteral(".wbfs") || ext == QStringLiteral(".iso")) return true;
+    if (ext == QStringLiteral(".dol") || ext == QStringLiteral(".wbfs") || ext == QStringLiteral(".iso") || ext == QStringLiteral(".rvz")) return true;
     const std::string raw = p.string();
     return WiiPort::DiscImageReader::IsDevicePath(raw) && WiiPort::DiscImageReader::IsDiscImage(raw);
 }
@@ -315,6 +315,7 @@ QString FormatLabelQ(const QString& path) {
     if (ext == QStringLiteral("dol")) return QStringLiteral("DOL");
     if (ext == QStringLiteral("wbfs")) return QStringLiteral("WBFS");
     if (ext == QStringLiteral("iso")) return QStringLiteral("ISO");
+    if (ext == QStringLiteral("rvz")) return QStringLiteral("RVZ");
     if (IsDevicePathQ(path)) return QStringLiteral("DISC");
     return QStringLiteral("—");
 }
@@ -472,7 +473,7 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
             AppendConsoleLog(QStringLiteral("[STEP 2/3] OK! File DOL aggiornato per il runtime") +
                              (ec ? QStringLiteral(".") : QStringLiteral(" (%1 byte).").arg((qulonglong)sz)));
         } else {
-            AppendConsoleLog(QStringLiteral("[STEP 2/3] Immagine disco WBFS/ISO collegata direttamente a ") +
+            AppendConsoleLog(QStringLiteral("[STEP 2/3] Immagine disco WBFS/ISO/RVZ collegata direttamente a ") +
                              QString::fromStdString(outputStem) + QStringLiteral(": ") +
                              QString::fromStdString(dolPath.string()));
         }
@@ -647,7 +648,7 @@ protected:
             const QString path = url.toLocalFile();
             if (!IsSupportedWiiInput(std::filesystem::path(path.toStdString()))) {
                 QMessageBox::warning(this, QStringLiteral("File non valido"),
-                    QStringLiteral("Puoi trascinare solo file Nintendo Wii / GameCube (.wbfs, .iso, .dol)!"));
+                    QStringLiteral("Puoi trascinare solo file Nintendo Wii / GameCube (.wbfs, .iso, .rvz, .dol)!"));
                 return;
             }
             setSelectedFile(path);
@@ -705,7 +706,7 @@ private:
         pathLabel_->setStyleSheet(QStringLiteral("color:#ECECEE; font-size:19pt; font-weight:600; border:none;"));
         pathLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         cardLayout->addWidget(pathLabel_);
-        formatLabel_ = new QLabel(QStringLiteral(".wbfs  ·  .iso  ·  .dol"), fileCard);
+        formatLabel_ = new QLabel(QStringLiteral(".wbfs  ·  .iso  ·  .rvz  ·  .dol"), fileCard);
         formatLabel_->setAlignment(Qt::AlignCenter);
         formatLabel_->setStyleSheet(QStringLiteral("color:#7C7F87; border:none;"));
         cardLayout->addWidget(formatLabel_);
@@ -933,7 +934,7 @@ private:
         selectedDiscLabel_.clear();
         if (selectedPath_.isEmpty()) {
             pathLabel_->setText(QStringLiteral("Trascina qui il tuo gioco"));
-            formatLabel_->setText(QStringLiteral(".wbfs  ·  .iso  ·  .dol"));
+            formatLabel_->setText(QStringLiteral(".wbfs  ·  .iso  ·  .rvz  ·  .dol"));
             return;
         }
         const std::string raw = selectedPath_.toStdString();
@@ -968,11 +969,11 @@ private:
         if (compiling_ || updateBusy_) return;
         const QString start = selectedPath_.isEmpty() ? QDir::homePath() : QFileInfo(selectedPath_).absolutePath();
         const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Seleziona gioco Wii"), start,
-            QStringLiteral("Giochi Wii (*.wbfs *.iso *.dol);;Immagini WBFS/ISO (*.wbfs *.iso);;Eseguibili DOL (*.dol);;Tutti i file (*)"));
+            QStringLiteral("Giochi Wii (*.wbfs *.iso *.rvz *.dol);;Immagini WBFS/ISO/RVZ (*.wbfs *.iso *.rvz);;Eseguibili DOL (*.dol);;Tutti i file (*)"));
         if (path.isEmpty()) return;
         if (!IsSupportedWiiInput(std::filesystem::path(path.toStdString()))) {
             QMessageBox::warning(this, QStringLiteral("File non valido"),
-                QStringLiteral("Puoi selezionare solo file Nintendo Wii / GameCube (.wbfs, .iso, .dol)!"));
+                QStringLiteral("Puoi selezionare solo file Nintendo Wii / GameCube (.wbfs, .iso, .rvz, .dol)!"));
             return;
         }
         setSelectedFile(path);
@@ -987,12 +988,12 @@ private:
         }
         if (selectedPath_.isEmpty() || !HasSelectedFileQ(selectedPath_)) {
             QMessageBox::warning(this, QStringLiteral("Attenzione"),
-                QStringLiteral("Seleziona un file .wbfs, .iso o .dol valido prima di avviare la compilazione!"));
+                QStringLiteral("Seleziona un file .wbfs, .iso, .rvz o .dol valido prima di avviare la compilazione!"));
             return;
         }
         if (!IsSupportedWiiInput(std::filesystem::path(selectedPath_.toStdString()))) {
             QMessageBox::critical(this, QStringLiteral("File non valido"),
-                QStringLiteral("Il file selezionato non e' supportato!\nSeleziona un file .wbfs, .iso o .dol."));
+                QStringLiteral("Il file selezionato non e' supportato!\nSeleziona un file .wbfs, .iso, .rvz o .dol."));
             return;
         }
         if (workerThread_.joinable()) workerThread_.join();

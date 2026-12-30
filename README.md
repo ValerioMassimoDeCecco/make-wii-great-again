@@ -150,7 +150,7 @@ wiirecomp/
 │   ├── gx_fifo.hpp               # CP/GX FIFO, XF/TEV/texture and CPU software rasterizer
 │   ├── ios_ipc.hpp               # IPC request handler toward Starlet/IOS (/dev/di, /dev/fs)
 │   ├── iso_fs_reader.hpp         # Virtual File System (VFS) and Wii disc image parser
-│   ├── wbfs_reader.hpp           # .wbfs disc image reader
+│   ├── wbfs_reader.hpp           # .wbfs/.iso/.rvz disc image reader
 │   ├── symbol_map_importer.hpp   # Symbol map importer (.map from Ghidra, IDA Pro, Dolphin)
 │   ├── libogc_resolver.hpp       # Signature-based libogc function recognition
 │   ├── libogc_signatures.hpp     # Reference libogc function signatures
@@ -337,7 +337,7 @@ pkg-config, SDL2 and OpenSSL development packages (`libsdl2-dev`, `libssl-dev` o
 1. Install or launch Studio as described in
    [Installing Studio](#-installing-studio-per-os-customizable): `WiiRecomp_Studio_Setup.exe` on
    Windows, the AppImage or `installer/linux/install.sh` on Linux, or the source build.
-2. Drag a `.dol` (or `.wbfs`/`.iso`) into the window or click **"Sfoglia..."** (Browse).
+2. Drag a `.dol` (or `.wbfs`/`.iso`/`.rvz`) into the window or click **"Sfoglia..."** (Browse).
 3. Click **"Ricompila in EXE"** (Recompile):
    - the system performs the static PowerPC → C++ translation;
    - it invokes CMake and the C++ compiler to produce `<input stem>.exe` on Windows or

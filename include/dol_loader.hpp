@@ -44,7 +44,7 @@ public:
     bool Load(const std::string& filePath) {
         Log("[DOL] Caricamento file: " + filePath);
         if (DiscImageReader::IsDiscImage(filePath)) {
-            Log("[DOL] Rilevata immagine disco WBFS/ISO: " + filePath);
+            Log("[DOL] Rilevata immagine disco WBFS/ISO/RVZ: " + filePath);
             DiscImageReader disc;
             if (!disc.Open(filePath)) {
                 std::cerr << "[DOL] Errore: impossibile aprire l'immagine disco " << filePath << std::endl;

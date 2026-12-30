@@ -838,6 +838,7 @@ static std::wstring FormatLabel(const std::wstring& path) {
     if (ext == L".dol") return L"DOL";
     if (ext == L".wbfs") return L"WBFS";
     if (ext == L".iso") return L"ISO";
+    if (ext == L".rvz") return L"RVZ";
     if (WiiPort::DiscImageReader::IsDevicePath(std::filesystem::path(path).string())) return L"DISC";
     return L"\u2014";
 }
@@ -1388,7 +1389,7 @@ static void PaintUi(HWND hwnd, HDC dc) {
         SelectObject(dc, g_hFontMono);
         SetTextColor(dc, kColorSubtle);
         RECT sr = {L.card.left, L.card.top + Dp(216), L.card.right, L.card.top + Dp(250)};
-        DrawTextW(dc, L".wbfs  \u00b7  .iso  \u00b7  .dol", -1, &sr,
+        DrawTextW(dc, L".wbfs  \u00b7  .iso  \u00b7  .rvz  \u00b7  .dol", -1, &sr,
                   DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
     } else {
         const std::wstring name = SelectedFileDisplayName();
@@ -1860,7 +1861,7 @@ bool RunProcessCapture(const std::wstring& cmdLine, const std::filesystem::path&
 static bool IsSupportedWiiInput(const std::filesystem::path& p) {
     std::wstring ext = p.extension().wstring();
     for (wchar_t& ch : ext) ch = (wchar_t)towlower(ch);
-    if (ext == L".dol" || ext == L".wbfs" || ext == L".iso") return true;
+    if (ext == L".dol" || ext == L".wbfs" || ext == L".iso" || ext == L".rvz") return true;
     const std::string raw = p.string();
     return WiiPort::DiscImageReader::IsDevicePath(raw) && WiiPort::DiscImageReader::IsDiscImage(raw);
 }
@@ -1949,7 +1950,7 @@ void CompilationTask(std::wstring dolPathStr) {
                          (ec ? L"." : L" (" + std::to_wstring((unsigned long long)sz) + L" byte)."));
     }
 
-    // 3. Collegamento risorse disco (game_path.txt per .wbfs/.iso oppure copia in boot.dol per .dol)
+    // 3. Collegamento risorse disco (game_path.txt per .wbfs/.iso/.rvz oppure copia in boot.dol per .dol)
     AppendConsoleLog(L"");
     std::wstring extLower = dolPath.extension().wstring();
     for (auto& ch : extLower) ch = (wchar_t)towlower(ch);
@@ -1976,7 +1977,7 @@ void CompilationTask(std::wstring dolPathStr) {
             AppendConsoleLog(L"[STEP 2/3] OK! File DOL aggiornato per il runtime" +
                              (ec ? L"." : L" (" + std::to_wstring((unsigned long long)sz) + L" byte)."));
         } else {
-            AppendConsoleLog(L"[STEP 2/3] Immagine disco WBFS/ISO collegata direttamente a " + outputStem + L".exe: " + dolPath.wstring());
+            AppendConsoleLog(L"[STEP 2/3] Immagine disco WBFS/ISO/RVZ collegata direttamente a " + outputStem + L".exe: " + dolPath.wstring());
         }
     } catch (const std::exception& e) {
         AppendConsoleLog(L"[ATTENZIONE] Preparazione percorso gioco: " + std::wstring(e.what(), e.what() + strlen(e.what())));
@@ -2122,7 +2123,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 }
             }
 
-            // Se passato da riga di comando (es. trascinando un .wbfs/.dol sull'icona dell'exe), selezionalo.
+            // Se passato da riga di comando (es. trascinando un .wbfs/.rvz/.dol sull'icona dell'exe), selezionalo.
             int argc = 0;
             LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
             if (argv && argc >= 2) {
@@ -2301,7 +2302,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (DragQueryFileW(hDrop, 0, filePath, MAX_PATH)) {
                 std::filesystem::path dropPath(filePath);
                 if (!IsSupportedWiiInput(dropPath)) {
-                    MessageBoxW(hwnd, L"Puoi trascinare solo file Nintendo Wii / GameCube (.wbfs, .iso, .dol)!\nNon trascinare eseguibili Windows (.exe).", L"File non valido", MB_OK | MB_ICONWARNING);
+                    MessageBoxW(hwnd, L"Puoi trascinare solo file Nintendo Wii / GameCube (.wbfs, .iso, .rvz, .dol)!\nNon trascinare eseguibili Windows (.exe).", L"File non valido", MB_OK | MB_ICONWARNING);
                 } else {
                     SetSelectedFile(filePath);
                 }
@@ -2355,7 +2356,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 OPENFILENAMEW ofn = {};
                 ofn.lStructSize = sizeof(OPENFILENAMEW);
                 ofn.hwndOwner = hwnd;
-                ofn.lpstrFilter = L"Giochi Wii (*.wbfs;*.iso;*.dol)\0*.wbfs;*.iso;*.dol\0Immagini WBFS/ISO (*.wbfs;*.iso)\0*.wbfs;*.iso\0Eseguibili DOL (*.dol)\0*.dol\0Tutti i file (*.*)\0*.*\0";
+                ofn.lpstrFilter = L"Giochi Wii (*.wbfs;*.iso;*.rvz;*.dol)\0*.wbfs;*.iso;*.rvz;*.dol\0Immagini WBFS/ISO/RVZ (*.wbfs;*.iso;*.rvz)\0*.wbfs;*.iso;*.rvz\0Eseguibili DOL (*.dol)\0*.dol\0Tutti i file (*.*)\0*.*\0";
                 ofn.lpstrFile = szFile;
                 ofn.nMaxFile = MAX_PATH;
                 ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_EXPLORER;
@@ -2363,7 +2364,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 if (GetOpenFileNameW(&ofn)) {
                     std::filesystem::path chosen(szFile);
                     if (!IsSupportedWiiInput(chosen)) {
-                        MessageBoxW(hwnd, L"Puoi selezionare solo file Nintendo Wii / GameCube (.wbfs, .iso, .dol)!\nNon selezionare eseguibili Windows (.exe).", L"File non valido", MB_OK | MB_ICONWARNING);
+                        MessageBoxW(hwnd, L"Puoi selezionare solo file Nintendo Wii / GameCube (.wbfs, .iso, .rvz, .dol)!\nNon selezionare eseguibili Windows (.exe).", L"File non valido", MB_OK | MB_ICONWARNING);
                     } else {
                         SetSelectedFile(szFile);
                     }
@@ -2375,12 +2376,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     return 0;
                 }
                 if (g_SelectedDolPath.empty() || !HasSelectedFile()) {
-                    MessageBoxW(hwnd, L"Seleziona un file .wbfs, .iso o .dol valido prima di avviare la compilazione!", L"Attenzione", MB_OK | MB_ICONWARNING);
+                    MessageBoxW(hwnd, L"Seleziona un file .wbfs, .iso, .rvz o .dol valido prima di avviare la compilazione!", L"Attenzione", MB_OK | MB_ICONWARNING);
                     return 0;
                 }
                 std::filesystem::path checkPath(g_SelectedDolPath);
                 if (!IsSupportedWiiInput(checkPath)) {
-                    MessageBoxW(hwnd, L"Il file selezionato non e' supportato!\nSeleziona un file .wbfs, .iso o .dol di un gioco Nintendo Wii / GameCube, non un eseguibile Windows (.exe).", L"File non valido", MB_OK | MB_ICONERROR);
+                    MessageBoxW(hwnd, L"Il file selezionato non e' supportato!\nSeleziona un file .wbfs, .iso, .rvz o .dol di un gioco Nintendo Wii / GameCube, non un eseguibile Windows (.exe).", L"File non valido", MB_OK | MB_ICONERROR);
                     return 0;
                 }
 

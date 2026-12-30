@@ -53,7 +53,7 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     std::cout << "[BUILD] wiirecomp commit: " << WiiPort::BuildCommit() << "\n";
 
     if (argc < 2) {
-        std::cout << "Uso: wiirecomp <file.dol|file.wbfs|file.iso> [output.cpp] [--symbols <map_file>] [--split N|auto]\n";
+        std::cout << "Uso: wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_file>] [--split N|auto]\n";
         return 1;
     }
 
@@ -84,7 +84,7 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     std::cout << "[PHASE 1/5] Caricamento eseguibile DOL...\n";
     WiiPort::DolExecutable dol;
     if (!dol.Load(dolPath)) {
-        std::cerr << "Impossibile caricare il file DOL/WBFS/ISO specificato.\n";
+        std::cerr << "Impossibile caricare il file DOL/WBFS/ISO/RVZ specificato.\n";
         return 1;
     }
     std::cout << "[DOL] Caricato: entry=0x" << std::hex << dol.entryPoint << std::dec
