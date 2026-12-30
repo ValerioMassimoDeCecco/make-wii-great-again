@@ -154,6 +154,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: WiiRecomp-Studio-Setup-Windows
@@ -173,10 +174,18 @@ jobs:
           $appimage = 'dist/linux/WiiRecomp_Studio-x86_64.AppImage'
           if (-not (Test-Path $setup) -or (Get-Item $setup).Length -lt 100KB) { throw "Installer mancante o incompleto" }
           if (-not (Test-Path $appimage) -or (Get-Item $appimage).Length -lt 10MB) { throw "AppImage mancante o incompleto" }
+          $notes = ".github/release-notes/$env:TAG.md"
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $env:TAG --verify-tag --title $env:TAG --generate-notes
+            if (Test-Path $notes) {
+              gh release create $env:TAG --verify-tag --title $env:TAG --notes-file $notes
+            } else {
+              gh release create $env:TAG --verify-tag --title $env:TAG --generate-notes
+            }
             if ($LASTEXITCODE -ne 0) { throw "Creazione release fallita" }
+          } elseif (Test-Path $notes) {
+            gh release edit $env:TAG --notes-file $notes
+            if ($LASTEXITCODE -ne 0) { throw "Aggiornamento note release fallito" }
           }
           gh release upload $env:TAG $setup $appimage --clobber
           if ($LASTEXITCODE -ne 0) { throw "Caricamento asset fallito" }

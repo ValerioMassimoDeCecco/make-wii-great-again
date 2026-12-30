@@ -16,6 +16,7 @@
 #include "symbol_map_importer.hpp"
 #include "iso_fs_reader.hpp"
 #include "libogc_resolver.hpp"
+#include "recompiler_api.hpp"
 
 static std::string H(uint32_t v) {
     char b[16];
@@ -57,7 +58,7 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     }
 
     std::string dolPath = argv[1];
-    std::string outputPath = "recompiled_game.cpp";
+    std::string outputPath = RecompilerOutputStem(dolPath) + ".cpp";
     std::string symbolMapPath = "";
     int splitCount = 0; // 0 = auto; altrimenti numero minimo di TU generati
 
@@ -413,10 +414,12 @@ int RunWiiRecompiler(int argc, char* argv[]) {
         std::cout << "[SPLIT] TU " << c << ": " << chunks[c].size() << " funzioni\n";
     }
 
-    // Rimuove i file parte e l'header condiviso di generazioni precedenti
-    // (evita duplicati in link e header stale dopo un passaggio a --split 1).
+    // Rimuove parti/header stale della stessa radice e i sorgenti generati da input
+    // precedenti (riconosciuti dal marcatore in prima riga), evitando duplicati in
+    // link e header stale dopo un cambio di input o un passaggio a --split 1.
     std::filesystem::path outFs(outputPath);
     const std::string outStem = outFs.stem().string();
+    const std::string outFileName = outFs.filename().string();
     const std::string sharedHeaderName = outStem + "_shared.hpp";
     const std::filesystem::path sharedHeaderPath = outFs.parent_path() / sharedHeaderName;
     const bool useSharedHeader = (splitCount > 1);
@@ -426,32 +429,50 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     {
         std::filesystem::path dir = outFs.parent_path();
         if (dir.empty()) dir = ".";
-        std::string prefix = outStem + "_";
+        const std::string prefix = outStem + "_";
+        static constexpr const char* kGeneratedMarker =
+            "// Codice generato automaticamente da Wii Universal AOT Recompiler";
         std::error_code ec;
         for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
             if (ec) break;
-            std::string name = entry.path().filename().string();
-            if (name == sharedHeaderName) {
-                if (std::filesystem::remove(entry.path(), ec)) {
+            std::error_code typeEc;
+            if (!entry.is_regular_file(typeEc) || typeEc) continue;
+            const std::string name = entry.path().filename().string();
+            if (name == outFileName) continue;
+            const std::string ext = entry.path().extension().string();
+            const bool isCpp = (ext == ".cpp");
+            const bool isHpp = (ext == ".hpp");
+            if (!isCpp && !isHpp) continue;
+
+            bool stale = false;
+            if (isHpp) {
+                stale = (name == sharedHeaderName);
+            } else if (name.size() > prefix.size() + 4 &&
+                       name.compare(0, prefix.size(), prefix) == 0) {
+                const std::string mid = name.substr(prefix.size(), name.size() - prefix.size() - 4);
+                stale = !mid.empty() && std::all_of(mid.begin(), mid.end(),
+                                                    [](unsigned char ch) { return std::isdigit(ch); });
+            }
+            if (!stale) {
+                std::ifstream probe(entry.path(), std::ios::binary);
+                std::string firstLine;
+                if (std::getline(probe, firstLine)) {
+                    stale = (firstLine.rfind(kGeneratedMarker, 0) == 0);
+                }
+            }
+            if (!stale) continue;
+            if (std::filesystem::remove(entry.path(), ec)) {
+                if (isHpp) {
                     ++removedOldShared;
                     std::cout << "[CLEAN] Rimosso header condiviso precedente: " << name << "\n";
-                }
-                continue;
-            }
-            if (entry.path().extension() != ".cpp") continue;
-            if (name.size() <= prefix.size() + 4) continue;
-            if (name.compare(0, prefix.size(), prefix) != 0) continue;
-            std::string mid = name.substr(prefix.size(), name.size() - prefix.size() - 4);
-            if (!mid.empty() && std::all_of(mid.begin(), mid.end(),
-                                            [](unsigned char ch) { return std::isdigit(ch); })) {
-                if (std::filesystem::remove(entry.path(), ec)) {
+                } else {
                     ++removedOldParts;
-                    std::cout << "[CLEAN] Rimosso file parte precedente: " << name << "\n";
+                    std::cout << "[CLEAN] Rimosso sorgente generato precedente: " << name << "\n";
                 }
             }
         }
     }
-    std::cout << "[CLEAN] File parte precedenti rimossi: " << removedOldParts << "\n";
+    std::cout << "[CLEAN] Sorgenti generati precedenti rimossi: " << removedOldParts << "\n";
     if (removedOldShared != 0) {
         std::cout << "[CLEAN] Header condiviso precedente rimosso: " << removedOldShared << "\n";
     }
@@ -504,7 +525,7 @@ int RunWiiRecompiler(int argc, char* argv[]) {
         out << "namespace WiiPort { PPCContext g_GameContext; }\n\n";
     } else {
         // Header del file generato (legacy a file unico, --split 1)
-        out << "// Codice generato automaticamente da Wii Universal AOT Recompiler\n";
+        out << "// Codice generato automaticamente da Wii Universal AOT Recompiler (file principale)\n";
         out << "#ifndef NOMINMAX\n";
         out << "#define NOMINMAX\n";
         out << "#endif\n";

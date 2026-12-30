@@ -1,8 +1,7 @@
 #pragma once
-// Ported from ReUC-Recomp (Resident Evil: The Umbrella Chronicles native port),
-// https://github.com/... commit d5b1cc6dd7b72499a075814f61c52c39cec92f74,
-// renderer/gx_*.{h,cpp}, render_scale.h, native_viewport.h, decal_bias.h,
-// copy_scale.h, render_pixels.h. Original code is GPL-3.0; see LICENSE.reuc-recomp.
+// Derived from GPL-3.0-or-later D3D12 renderer sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74):
+// gx_*.{h,cpp}, render_scale.h, native_viewport.h, decal_bias.h,
+// copy_scale.h, render_pixels.h. See LICENSE.
 // Trimmed for WiiRecomp: header-only, std::allocator instead of PoolAllocator,
 // no mesh cache/scene prompts/overlay/RT machinery.
 #include <algorithm>
@@ -69,7 +68,7 @@ struct TextureError : std::runtime_error {
 struct TextureDesc { uint32_t width=0, height=0; TextureFormat format=TextureFormat::rgba8; uint8_t levels=1; };
 struct TextureLevel { uint32_t width, height; std::vector<uint8_t> rgba; };
 // WiiRecomp extension: extra channels cover the remaining GX EFB copy formats
-// (ReUC-Recomp only emits rgba, alpha_intensity and rgb565).
+// (the reference renderer only emits rgba, alpha_intensity and rgb565).
 enum class TextureChannels : uint8_t {
     rgba, alpha_intensity, rgb565,
     r4, r8, ra4, ra8, rgb5a3, g8, b8, rg8, gb8
@@ -587,8 +586,8 @@ inline std::array<uint32_t,3> copy_scale_words(const DrawPacket& draw,float scal
 }
 } // namespace gx
 
-// ---- render scale / viewport / bias (uc:: in ReUC-Recomp) ----
-namespace uc {
+// ---- render scale / viewport / bias ----
+namespace gxr {
 struct RenderExtent { uint32_t width,height; bool operator==(const RenderExtent&) const=default; };
 inline RenderExtent manual_render_extent(double scale,double aspect=16.0/9) {
     if (!std::isfinite(scale) || scale<0.5 || scale>6 || !std::isfinite(aspect) || aspect<0.25 || aspect>8)
@@ -627,4 +626,4 @@ inline NativeViewport native_viewport(EfbViewport original,gx::Projection& proje
     return result;
 }
 struct RenderPixels { uint64_t serial=0; uint32_t width=0,height=0; std::vector<uint8_t> rgba; };
-} // namespace uc
+} // namespace gxr

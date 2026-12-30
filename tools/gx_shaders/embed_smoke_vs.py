@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Rebuild the embedded uber smoke vertex shaders from ReUC-Recomp's smoke.slang
-with the static texcoord-selection patch and update include/reuc_shaders_data.hpp.
+"""Rebuild the embedded uber smoke vertex shaders from smoke.slang with the
+static texcoord-selection patch and update include/gx_d3d12_shaders_data.hpp.
 
 Usage:
-  python tools/reuc_shaders/embed_smoke_vs.py            # rebuild + rewrite header
-  python tools/reuc_shaders/embed_smoke_vs.py --check    # verify only, write nothing
+  python tools/gx_shaders/embed_smoke_vs.py            # rebuild + rewrite header
+  python tools/gx_shaders/embed_smoke_vs.py --check    # verify only, write nothing
 
 The patch (smoke_static_texcoord.patch) replaces the dynamic input-register read
 `input.texcoords[source - 5]` with a switch over constant indices. slangc/fxc lower the
 dynamic read to `dcl_indexrange v3.xy 8` + `v[r + imm]`, which returns the wrong register
 on the tested AMD driver (32.0.21045.35002). Original commands from
-reuc-recomp/cmake/directx_shaders.cmake:
+the reference shader sources:
   slangc smoke.slang -DUC_DIRECTX -DUBER -entry vertexMain -stage vertex \
       -target dxbc -profile sm_5_0 -o smoke.dx11.vert.cso
   slangc smoke.slang -DUC_DIRECTX -DUBER -entry vertexMain -stage vertex \
@@ -26,8 +26,8 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-DEFAULT_REUC_SHADERS = pathlib.Path(r"C:\Users\Valerio\Desktop\reuc-recomp\renderer\shaders")
-DEFAULT_HEADER = ROOT / "include" / "reuc_shaders_data.hpp"
+DEFAULT_SHADERS = ROOT / "renderer" / "shaders"
+DEFAULT_HEADER = ROOT / "include" / "gx_d3d12_shaders_data.hpp"
 PATCH = pathlib.Path(__file__).with_name("smoke_static_texcoord.patch")
 EXPECTED = {
     "kSmokeDx11VertHex": "f9cb4a87ccecdb04a9306fbcca2766638f22ad7a44b16f1a855f7d53f580aeb1",
@@ -59,7 +59,7 @@ def format_blob(data):
 
 def compile_vs(slangc, source_dir):
     blobs = {}
-    with tempfile.TemporaryDirectory(prefix="reuc_smoke_vs_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="gx_smoke_vs_") as tmp:
         tmp = pathlib.Path(tmp)
         shaders = tmp / "renderer" / "shaders"
         shaders.mkdir(parents=True)
@@ -77,13 +77,13 @@ def compile_vs(slangc, source_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reuc-shaders", type=pathlib.Path, default=DEFAULT_REUC_SHADERS)
+    ap.add_argument("--gx-shaders", type=pathlib.Path, default=DEFAULT_SHADERS)
     ap.add_argument("--slangc", default="slangc")
     ap.add_argument("--out", type=pathlib.Path, default=DEFAULT_HEADER)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
 
-    blobs = compile_vs(args.slangc, args.reuc_shaders)
+    blobs = compile_vs(args.slangc, args.gx_shaders)
     header = args.out.read_text(encoding="utf-8")
     ok = True
     for name, data in blobs.items():

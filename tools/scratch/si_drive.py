@@ -1,10 +1,10 @@
-"""Scratch helper: drive Game_Native via WM_KEYDOWN/WM_KEYUP (no WII_INPUT_SCRIPT).
+"""Scratch helper: drive the recompiled game via WM_KEYDOWN/WM_KEYUP (no WII_INPUT_SCRIPT).
 
 Usage:
   python si_drive.py tap <vk> [hold_ms] [gap_ms]
   python si_drive.py taps <vk> <count> [hold_ms] [gap_ms]
   python si_drive.py sheet <shot_dir> [from_sec] [cols]
-  python si_drive.py waitshot <shot_dir> [timeout_s]   # wait for a new reuc_*.bmp
+  python si_drive.py waitshot <shot_dir> [timeout_s]   # wait for a new frame_*.bmp
 """
 import ctypes
 import pathlib
@@ -60,7 +60,7 @@ def tap(vk, hold_ms=220, gap_ms=0):
 
 
 def latest_shot(d):
-    shots = sorted(pathlib.Path(d).glob("reuc_*.bmp"), key=lambda p: int(p.stem.split("_")[1]))
+    shots = sorted(pathlib.Path(d).glob("frame_*.bmp"), key=lambda p: int(p.stem.split("_")[1]))
     return shots[-1] if shots else None
 
 
@@ -91,7 +91,7 @@ def main():
         d = pathlib.Path(sys.argv[2])
         frm = int(sys.argv[3]) if len(sys.argv) > 3 else 0
         cols = int(sys.argv[4]) if len(sys.argv) > 4 else 4
-        shots = [s for s in sorted(d.glob("reuc_*.bmp"), key=lambda p: int(p.stem.split("_")[1]))
+        shots = [s for s in sorted(d.glob("frame_*.bmp"), key=lambda p: int(p.stem.split("_")[1]))
                  if int(s.stem.split("_")[1]) >= frm]
         tw, th = 476, 260
         rows = (len(shots) + cols - 1) // cols

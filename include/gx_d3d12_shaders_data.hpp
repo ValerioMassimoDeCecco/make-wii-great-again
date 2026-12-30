@@ -1,11 +1,11 @@
-// Ported from ReUC-Recomp (GPL-3.0-or-later), commit d5b1cc6dd7b72499a075814f61c52c39cec92f74.
-// Original: renderer/shaders/{smoke,native_blit}.slang compiled to DXBC/DXIL. See LICENSE.reuc-recomp.
+// Derived from GPL-3.0-or-later D3D12 shader sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74).
+// Original: {smoke,native_blit}.slang compiled to DXBC/DXIL. See LICENSE.
 #pragma once
 #include <cstdint>
 #include <string_view>
 #include <vector>
 
-namespace uc::shaders {
+namespace gxr::shaders {
 
 inline std::vector<char> from_hex(std::string_view hex) {
     auto nibble = [](char c) -> uint8_t { return c >= 'a' ? uint8_t(c - 'a' + 10) : uint8_t(c - '0'); };
@@ -10750,4 +10750,4 @@ Targets_0 fragmentMain(Output_0 input_1)
     ;
 }
 
-} // namespace uc::shaders
+} // namespace gxr::shaders

@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
     if (fInit) fclose(fInit);
 
     Log("[BOOT] ============================================================");
-    Log(std::string("[BOOT] Game_Native build commit: ") + WiiPort::BuildCommit());
+    Log(std::string("[BOOT] Native runtime build commit: ") + WiiPort::BuildCommit());
     Log(std::string("[BOOT] Log file native_runtime.log: ") + (logTruncated ? "troncato, scrittura verbosa attiva" : "non apribile in scrittura"));
     Log("[PHASE 0/9] Avvio processo main (Linux nativo)");
     Log("[MAIN] Avvio Wii Native Linux Runtime (WiiRecomp, SDL2)...");

@@ -15,7 +15,7 @@
 #include "wii_runtime.hpp"
 #include "native_renderer_d3d12.hpp"
 #include "gx_d3d12_backend.hpp"
-#include "reuc_gx_bridge.hpp"
+#include "gx_d3d12_bridge.hpp"
 #include "audio_xaudio2.hpp"
 #include "input_manager.hpp"
 #include "config_manager.hpp"
@@ -37,10 +37,10 @@ using namespace WiiPort;
 
 std::atomic<bool> g_IsRunning = true;
 std::atomic<ULONGLONG> g_StmPowerDeadlineMs = 0;
-static uc::D3D12Renderer g_ReUcRenderer;
-static std::unique_ptr<ReUcGxBridge> g_ReUcBridge;
-static std::atomic<bool> g_ReUcActive{false};
-static std::atomic<uint64_t> g_ReUcResizePending{0};
+static gxr::D3D12Renderer g_GxD3d12Renderer;
+static std::unique_ptr<GxD3d12Bridge> g_GxD3d12Bridge;
+static std::atomic<bool> g_GxD3d12Active{false};
+static std::atomic<uint64_t> g_GxD3d12ResizePending{0};
 static std::atomic<uint64_t> g_AiDmaCount{0};
 static std::atomic<uint64_t> g_AiDmaSamples{0};
 static std::atomic<uint64_t> g_AiDmaNonZero{0};
@@ -57,9 +57,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             if (wParam != SIZE_MINIMIZED) {
                 const uint32_t w = (uint32_t)LOWORD(lParam), h = (uint32_t)HIWORD(lParam);
                 Log("[WINDOW] WM_SIZE " + std::to_string(w) + "x" + std::to_string(h));
-                if (g_ReUcActive.load(std::memory_order_relaxed)) {
-                    // Il resize ReUC avviene nel main loop, fuori dal WndProc e dal mutex del bridge.
-                    g_ReUcResizePending.store((uint64_t(w) << 32) | h, std::memory_order_relaxed);
+                if (g_GxD3d12Active.load(std::memory_order_relaxed)) {
+                    // Il resize del renderer D3D12 avviene nel main loop, fuori dal WndProc e dal mutex del bridge.
+                    g_GxD3d12ResizePending.store((uint64_t(w) << 32) | h, std::memory_order_relaxed);
                 } else {
                     g_Renderer.Resize(w, h);
                 }
@@ -196,9 +196,9 @@ static bool SaveXfbBmp(const uint8_t* xfb, const std::string& filename, uint32_t
     return WriteBmp32(filename, reinterpret_cast<const uint8_t*>(pixels.data()), width, height, width * 4u);
 }
 
-static bool SaveReUcScreenshot(const std::string& filename) {
-    if (!g_ReUcBridge) return false;
-    auto pixels = g_ReUcBridge->captureOutput();
+static bool SaveD3d12Screenshot(const std::string& filename) {
+    if (!g_GxD3d12Bridge) return false;
+    auto pixels = g_GxD3d12Bridge->captureOutput();
     if (!pixels || pixels->rgba.empty() || !pixels->width || !pixels->height) return false;
     return WriteBmp32(filename, pixels->rgba.data(), pixels->width, pixels->height, pixels->width * 4u);
 }
@@ -222,7 +222,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     if (fInit) fclose(fInit);
 
     Log("[BOOT] ============================================================");
-    Log(std::string("[BOOT] Game_Native build commit: ") + WiiPort::BuildCommit());
+    Log(std::string("[BOOT] Native runtime build commit: ") + WiiPort::BuildCommit());
     Log(std::string("[BOOT] Console: ") + (attachedParent ? "agganciata a processo genitore" : (allocatedConsole ? "allocata nuova console" : "nessuna console")));
     Log(std::string("[BOOT] Log file native_runtime.log: ") + (logTruncated ? "troncato, scrittura verbosa attiva" : "non apribile in scrittura"));
     Log("[PHASE 0/9] Avvio processo WinMain");
@@ -375,46 +375,46 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
 
     Log("[PHASE 3/9] Inizializzazione DirectX 12");
     const std::string gxMode = WiiPort::ResolveGxBackendMode(g_Config);
-    const bool wantReUc = WiiPort::GxBackendIsD3d12(gxMode);
-    bool reUcActive = false;
-    if (wantReUc) {
+    const bool wantD3d12 = WiiPort::GxBackendIsD3d12(gxMode);
+    bool d3d12Active = false;
+    if (wantD3d12) {
         double scale = 1.0;
         if (const char* envScale = std::getenv("WII_RENDER_SCALE")) {
             char* end = nullptr;
             const double parsed = std::strtod(envScale, &end);
             if (!end || end == envScale || *end != '\0' || !std::isfinite(parsed)) {
-                Log("[reuc] WII_RENDER_SCALE non valido (\"" + std::string(envScale) + "\"): uso 1.0");
+                Log("[d3d12] WII_RENDER_SCALE non valido (\"" + std::string(envScale) + "\"): uso 1.0");
             } else {
                 scale = std::clamp(parsed, 0.5, 6.0);
             }
         }
         try {
-            g_ReUcRenderer.initialize(hwnd, clientW, clientH, scale, 16.0 / 9.0);
-            g_ReUcBridge = std::make_unique<ReUcGxBridge>(g_Memory.gx, g_ReUcRenderer,
+            g_GxD3d12Renderer.initialize(hwnd, clientW, clientH, scale, 16.0 / 9.0);
+            g_GxD3d12Bridge = std::make_unique<GxD3d12Bridge>(g_Memory.gx, g_GxD3d12Renderer,
                 [](const std::string& m) { Log(m); });
-            g_Memory.gx.SetRawSink(g_ReUcBridge.get());
-            g_ReUcActive.store(true, std::memory_order_release);
-            reUcActive = true;
-            Log("[reuc] Renderer ReUC D3D12 attivo (scala x" + std::to_string(g_ReUcRenderer.render_scale()) +
+            g_Memory.gx.SetRawSink(g_GxD3d12Bridge.get());
+            g_GxD3d12Active.store(true, std::memory_order_release);
+            d3d12Active = true;
+            Log("[d3d12] Renderer D3D12 attivo (scala x" + std::to_string(g_GxD3d12Renderer.render_scale()) +
                 ", output " + std::to_string(clientW) + "x" + std::to_string(clientH) + ") [" + gxMode + "]");
             if (!s_XfbDumpPath.empty()) {
-                Log("[reuc] WII_XFB_DUMP non disponibile con renderer ReUC: dump XFB grezzo ignorato");
+                Log("[d3d12] WII_XFB_DUMP non disponibile con renderer D3D12: dump XFB grezzo ignorato");
             }
         } catch (const std::exception& e) {
-            Log(std::string("[reuc] Inizializzazione renderer ReUC fallita: ") + e.what());
-            if (g_ReUcBridge) {
+            Log(std::string("[d3d12] Inizializzazione renderer D3D12 fallita: ") + e.what());
+            if (g_GxD3d12Bridge) {
                 {
-                    std::lock_guard lock(g_ReUcBridge->mutex());
+                    std::lock_guard lock(g_GxD3d12Bridge->mutex());
                     g_Memory.gx.SetRawSink(nullptr);
                 }
-                g_ReUcBridge.reset();
+                g_GxD3d12Bridge.reset();
             }
-            try { g_ReUcRenderer.shutdown(); } catch (...) {}
-            g_ReUcActive.store(false, std::memory_order_release);
+            try { g_GxD3d12Renderer.shutdown(); } catch (...) {}
+            g_GxD3d12Active.store(false, std::memory_order_release);
         }
     }
-    if (reUcActive) {
-        // Il renderer ReUC possiede device, swapchain e presentazione; il vecchio presenter resta spento.
+    if (d3d12Active) {
+        // Il renderer D3D12 possiede device, swapchain e presentazione; il vecchio presenter resta spento.
     } else if (!g_Renderer.Initialize(hwnd, clientW, clientH)) {
         Log("[D3D12] Inizializzazione DirectX 12 non riuscita, prosecuzione in modalita headless.");
         Log("[MAIN] Inizializzazione DirectX 12 non riuscita, prosecuzione in modalita headless.");
@@ -422,7 +422,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         // Backend GX su GPU: condivide il device D3D12 del presenter. Il front-end GX
         // (FIFO/XF/lighting) resta su CPU; rasterizzazione, TEV, blend/z ed EFB girano
         // in DirectX 12. Qualsiasi batch rifiutato ripiega sul rasterizzatore CPU.
-        if (wantReUc) {
+        if (wantD3d12) {
             if (g_GxBackend.Initialize(g_Renderer.device, [](const char* m) { Log(m); })) {
                 g_Memory.gx.hwBackend = &g_GxBackend;
                 g_Memory.gx.hwEnabled = true;
@@ -621,13 +621,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
-        if (g_ReUcActive.load(std::memory_order_acquire) && g_ReUcBridge) {
-            const uint64_t pending = g_ReUcResizePending.exchange(0, std::memory_order_acq_rel);
+        if (g_GxD3d12Active.load(std::memory_order_acquire) && g_GxD3d12Bridge) {
+            const uint64_t pending = g_GxD3d12ResizePending.exchange(0, std::memory_order_acq_rel);
             if (pending != 0) {
                 const uint32_t w = (uint32_t)(pending >> 32), h = (uint32_t)(pending & 0xFFFFFFFFu);
                 if (w && h) {
-                    Log("[reuc] Resize output: " + std::to_string(w) + "x" + std::to_string(h));
-                    g_ReUcBridge->resizeOutput(w, h);
+                    Log("[d3d12] Resize output: " + std::to_string(w) + "x" + std::to_string(h));
+                    g_GxD3d12Bridge->resizeOutput(w, h);
                 }
             }
         }
@@ -794,22 +794,22 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         const uint64_t curFieldSeq = fieldMode ? g_Memory.viFieldSeq.load(std::memory_order_acquire) : 0;
         const bool fieldChanged = fieldMode && curFieldSeq != s_LastFieldSeq;
         const bool refreshDue = WiiPort::XfbRefreshDue(nowTick, s_LastPresentTick);
-        if (g_ReUcActive.load(std::memory_order_acquire)) {
-            // ReUC presenta dentro OnRawEFBCopy sul thread guest; qui restano solo catture e log.
-            if (!firstFramePresentedLogged && g_ReUcBridge) {
-                const uint64_t serial = g_ReUcBridge->lastOutputSerial();
+        if (g_GxD3d12Active.load(std::memory_order_acquire)) {
+            // Il renderer D3D12 presenta dentro OnRawEFBCopy sul thread guest; qui restano solo catture e log.
+            if (!firstFramePresentedLogged && g_GxD3d12Bridge) {
+                const uint64_t serial = g_GxD3d12Bridge->lastOutputSerial();
                 if (serial != 0) {
                     firstFramePresentedLogged = true;
-                    Log("[LOOP] Primo frame guest presentato (ReUC serial=" + std::to_string(serial) + ")");
+                    Log("[LOOP] Primo frame guest presentato (D3D12 serial=" + std::to_string(serial) + ")");
                 }
             }
             if (!s_DumpFrameDone && s_DumpFrameAt != 0 && curXfbSeq >= s_DumpFrameAt) {
                 s_DumpFrameDone = true;
                 if (!s_DumpPresentPath.empty()) {
-                    if (SaveReUcScreenshot(s_DumpPresentPath))
-                        Log("[reuc] Frame " + std::to_string(s_DumpFrameAt) + " salvato su " + s_DumpPresentPath);
+                    if (SaveD3d12Screenshot(s_DumpPresentPath))
+                        Log("[d3d12] Frame " + std::to_string(s_DumpFrameAt) + " salvato su " + s_DumpPresentPath);
                     else
-                        Log("[reuc] Cattura frame " + std::to_string(s_DumpFrameAt) + " non disponibile");
+                        Log("[d3d12] Cattura frame " + std::to_string(s_DumpFrameAt) + " non disponibile");
                 }
             }
             Sleep(1);
@@ -888,12 +888,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         }
         if ((nowTick - s_LastProfTick) >= 2000ULL) {
             s_LastProfTick = nowTick;
-            if (g_ReUcActive.load(std::memory_order_acquire) && g_ReUcBridge) {
-                const auto st = g_ReUcBridge->stats();
-                const auto rs = g_ReUcBridge->rendererStats();
+            if (g_GxD3d12Active.load(std::memory_order_acquire) && g_GxD3d12Bridge) {
+                const auto st = g_GxD3d12Bridge->stats();
+                const auto rs = g_GxD3d12Bridge->rendererStats();
                 char lbuf[2048];
                 snprintf(lbuf, sizeof(lbuf),
-                    "[reuc] stats draws=%llu verts=%llu skipped=%llu drawErr=%llu copyErr=%llu palErr=%llu "
+                    "[d3d12] stats draws=%llu verts=%llu skipped=%llu drawErr=%llu copyErr=%llu palErr=%llu "
                     "packets=%llu presents=%llu copies=%llu texDecodes=%llu texHits=%llu texEvict=%llu pending=%zu | "
                     "gpu presents=%llu textures=%llu states=%llu validation=%u submit=%.2fms present=%.2fms | "
                     "prof gxcyc=%llu wgcyc=%llu dispcyc=%llu stepcyc=%llu usgx=%llu sleep=%llu usax=%llu interp=%llu steps=%llu disp=%llu ax=%llu",
@@ -915,23 +915,23 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
                 if ((nowTick - s_LastBmpTick) >= 5000ULL) {
                     s_LastBmpTick = nowTick;
                     uint64_t sb0 = ProfUs();
-                    const bool saved = SaveReUcScreenshot("native_screenshot.bmp");
+                    const bool saved = SaveD3d12Screenshot("native_screenshot.bmp");
                     g_Prof.usSaveBmp += ProfUs() - sb0;
                     if (saved) {
                         if (const char* envPath = std::getenv("WII_SCREENSHOT_PATH")) {
-                            SaveReUcScreenshot(envPath);
+                            SaveD3d12Screenshot(envPath);
                         }
                         if (const char* shotDir = std::getenv("WII_SCREENSHOT_DIR")) {
                             char shotPath[512];
-                            std::snprintf(shotPath, sizeof shotPath, "%s\\reuc_%03llu.bmp", shotDir,
+                            std::snprintf(shotPath, sizeof shotPath, "%s\\frame_%03llu.bmp", shotDir,
                                           (unsigned long long)((nowTick - s_StartTick) / 1000ULL));
-                            SaveReUcScreenshot(shotPath);
+                            SaveD3d12Screenshot(shotPath);
                         }
                     } else {
-                        static bool s_ReUcShotUnavailableLogged = false;
-                        if (!s_ReUcShotUnavailableLogged) {
-                            s_ReUcShotUnavailableLogged = true;
-                            Log("[reuc] Screenshot periodico non disponibile: nessun frame presentato");
+                        static bool s_D3d12ShotUnavailableLogged = false;
+                        if (!s_D3d12ShotUnavailableLogged) {
+                            s_D3d12ShotUnavailableLogged = true;
+                            Log("[d3d12] Screenshot periodico non disponibile: nessun frame presentato");
                         }
                     }
                 }
@@ -961,23 +961,23 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     }
 
     Log("[PHASE 7/9] Uscita dal main loop");
-    if (g_ReUcActive.load(std::memory_order_acquire) && g_ReUcBridge) {
-        Log("[LOOP] Salvataggio screenshot finale (ReUC)...");
-        if (SaveReUcScreenshot("native_screenshot.bmp")) {
+    if (g_GxD3d12Active.load(std::memory_order_acquire) && g_GxD3d12Bridge) {
+        Log("[LOOP] Salvataggio screenshot finale (D3D12)...");
+        if (SaveD3d12Screenshot("native_screenshot.bmp")) {
             const char* envPath = std::getenv("WII_SCREENSHOT_PATH");
             if (envPath) {
-                SaveReUcScreenshot(envPath);
+                SaveD3d12Screenshot(envPath);
             }
         } else {
-            Log("[LOOP] Nessun frame ReUC disponibile: screenshot finale saltato");
+            Log("[LOOP] Nessun frame D3D12 disponibile: screenshot finale saltato");
         }
         {
             // Stacca il sink prima del detach del thread guest; renderer/bridge restano vivi fino a _Exit.
-            std::lock_guard lock(g_ReUcBridge->mutex());
+            std::lock_guard lock(g_GxD3d12Bridge->mutex());
             g_Memory.gx.SetRawSink(nullptr);
         }
-        g_ReUcActive.store(false, std::memory_order_release);
-        // Non distruggere g_ReUcBridge/g_ReUcRenderer qui: il thread guest puo' essere ancora attivo.
+        g_GxD3d12Active.store(false, std::memory_order_release);
+        // Non distruggere g_GxD3d12Bridge/g_GxD3d12Renderer qui: il thread guest puo' essere ancora attivo.
     } else if (g_Memory.GetXfbHost()) {
         Log("[LOOP] Salvataggio screenshot finale...");
         const uint32_t fbW = g_Memory.xfbWidth;

@@ -1,5 +1,5 @@
 #pragma once
-// Semantica FPU/FPSCR allineata a DolRecomp (src/cpu/cpu.c) per il core 750CL/Broadway.
+// Semantica FPU/FPSCR allineata al core 750CL/Broadway.
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -8,8 +8,8 @@
 
 namespace WiiPort {
 
-// Istruzione che usa FPU/PS/PSQ (come ppc_op_uses_fpu di DolRecomp); dcbz_l e
-// codifiche non supportate dal lifter restano fuori.
+// Istruzione che usa FPU/PS/PSQ; dcbz_l e codifiche non supportate dal lifter
+// restano fuori.
 inline bool PPC_InstrUsesFpu(uint32_t instr) {
     const uint32_t op = (instr >> 26) & 0x3Fu;
     const uint32_t xo10 = (instr >> 1) & 0x3FFu;
@@ -491,7 +491,7 @@ inline void PPC_FpMtfsb1(PPCContext* ctx, uint32_t bit) {
 }
 
 // paired-single: i valori sono float nel nostro stato, ma i calcoli seguono il
-// modello f64->f32 di DolRecomp (NaN preferiti, precisione moltiplicatore 25 bit, FMA).
+// modello f64->f32 del 750CL (NaN preferiti, precisione moltiplicatore 25 bit, FMA).
 inline void PPC_FpPsWrite(PPCContext* ctx, uint32_t fD, double ps0, double ps1) {
     const float f0 = (float)ps0, f1 = (float)ps1;
     ctx->f[fD].ps[0] = f0;

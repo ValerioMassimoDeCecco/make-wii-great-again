@@ -10,12 +10,12 @@ né l'altro: descrive solo il flusso.
 
 | Motore | Implementazione | Quando entra in gioco |
 | :--- | :--- | :--- |
-| **AOT** | `include/ppc_lifter.hpp` → `src/recompiler/main.cpp` → `recompiled_game.cpp` (target CMake `Game_Native`) | Codice generato offline, una funzione C++ per ogni funzione PowerPC |
+| **AOT** | `include/ppc_lifter.hpp` → `src/recompiler/main.cpp` → `<input stem>.cpp` (target CMake `Game_Native`, eseguibile `<input stem>.exe`/`<input stem>`) | Codice generato offline, una funzione C++ per ogni funzione PowerPC |
 | **Interprete** | `include/wii_runtime.hpp`, `NativeWiiRuntime::Step` | Fallback per i salti indiretti il cui target non è registrato nella dispatch table; contatore `g_Prof.interpSteps` |
 
 Non esiste un compilatore dinamico: nessuna istruzione PowerPC viene tradotta mentre il gioco gira.
 
-## 2. Flusso di controllo (`Game_Native.exe` su Windows, `Game_Native` su Linux)
+## 2. Flusso di controllo (`<input stem>.exe` su Windows, `<input stem>` su Linux)
 
 1. `StartRecompiledGame` (emesso dal generatore in `src/recompiler/main.cpp`) carica il `.dol`
    e chiama `InitializeGameDispatchTable()`: ogni funzione generata viene registrata nella
@@ -37,7 +37,7 @@ Non esiste un compilatore dinamico: nessuna istruzione PowerPC viene tradotta me
   l'arena libogc viene spostata oltre i 24 MB fisici via patch delle variabili SDA.
 - Gli indirizzi `0xCC......` (legacy) e `0xCD......` (Hollywood) non sono memoria: vengono
   intercettati e instradati ai gestori MMIO (GX, PE, VI, IPC, DSP, AI).
-- `recompiled_game.cpp` esprime gli accessi come `g_Memory.Read32`/`Write32`: il controllo di
+- Il file generato `<input stem>.cpp` esprime gli accessi come `g_Memory.Read32`/`Write32`: il controllo di
   range, l'intercetto MMIO e il byteswap sono il costo per un modello di memoria fedele.
 
 ## 4. Confine native/HLE

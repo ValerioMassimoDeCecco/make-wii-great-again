@@ -1,16 +1,15 @@
 #pragma once
-// Raw Wii/GC GX FIFO -> ReUC-Recomp renderer bridge.
-// Ported from ReUC-Recomp commit d5b1cc6dd7b72499a075814f61c52c39cec92f74,
-// tools/fifo_replay/gx_{stream,state,texture}.cpp and renderer/gx_textures.cpp
-// (TextureCache::snapshot). GPL-3.0; see LICENSE.reuc-recomp.
-// Trimmed for WiiRecomp: live RawGxSink feeding uc::D3D12Renderer instead of
+// Raw Wii/GC GX FIFO -> D3D12 renderer bridge.
+// Derived from GPL-3.0-or-later D3D12 renderer sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74),
+// GX stream/state/texture handling and texture cache snapshot. See LICENSE.
+// Trimmed for WiiRecomp: live RawGxSink feeding gxr::D3D12Renderer instead of
 // replaying captured DFF streams; synchronous texture cache, no replacements.
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include "gx_fifo.hpp"
 #include "guest_mem_epoch.hpp"
-#include "reuc_d3d12_renderer.hpp"
+#include "gx_d3d12_renderer.hpp"
 #include "frame_pacing.hpp"
 #include <algorithm>
 #include <array>
@@ -34,7 +33,7 @@
 
 namespace WiiPort {
 
-class ReUcGxBridge final : public RawGxSink {
+class GxD3d12Bridge final : public RawGxSink {
 public:
     using LogFn = std::function<void(const std::string&)>;
     struct BridgeStats {
@@ -45,7 +44,7 @@ public:
         size_t pendingDraws = 0;
     };
 
-    ReUcGxBridge(GXCommandProcessor& gx, uc::D3D12Renderer& renderer, LogFn log = {})
+    GxD3d12Bridge(GXCommandProcessor& gx, gxr::D3D12Renderer& renderer, LogFn log = {})
         : gx_(gx), renderer_(renderer), log_(std::move(log)), tmem_(1024 * 1024) {
         bp_.fill(0);
         xf_.fill(0);
@@ -101,17 +100,17 @@ public:
         for (size_t i = 0; i < 8; ++i) xf_[0x1050 + i] = 0;
     }
 
-    ~ReUcGxBridge() override {
+    ~GxD3d12Bridge() override {
         std::lock_guard lock(mutex_);
         if (gx_.GetRawSink() == this) gx_.SetRawSink(nullptr);
     }
 
-    ReUcGxBridge(const ReUcGxBridge&) = delete;
-    ReUcGxBridge& operator=(const ReUcGxBridge&) = delete;
+    GxD3d12Bridge(const GxD3d12Bridge&) = delete;
+    GxD3d12Bridge& operator=(const GxD3d12Bridge&) = delete;
 
     std::mutex& mutex() { return mutex_; }
 
-    std::optional<uc::RenderPixels> captureOutput() {
+    std::optional<gxr::RenderPixels> captureOutput() {
         std::lock_guard lock(mutex_);
         if (lastOutputSerial_ == 0 || !renderer_.initialized()) return std::nullopt;
         try {
@@ -135,7 +134,7 @@ public:
         }
     }
 
-    uc::NativeStats rendererStats() {
+    gxr::NativeStats rendererStats() {
         std::lock_guard lock(mutex_);
         return renderer_.stats();
     }
@@ -258,7 +257,7 @@ private:
     };
 
     GXCommandProcessor& gx_;
-    uc::D3D12Renderer& renderer_;
+    gxr::D3D12Renderer& renderer_;
     LogFn log_;
     mutable std::mutex mutex_;
 
@@ -332,8 +331,8 @@ private:
 
     void logError(const std::string& message) {
         ++errorLogCount_;
-        if (errorLogCount_ <= 32) log("[reuc] " + message);
-        else if ((errorLogCount_ & 1023) == 0) log("[reuc] error #" + std::to_string(errorLogCount_) + ": " + message);
+        if (errorLogCount_ <= 32) log("[d3d12] " + message);
+        else if ((errorLogCount_ & 1023) == 0) log("[d3d12] error #" + std::to_string(errorLogCount_) + ": " + message);
     }
 
     gx::Memory guestMemory() const {
@@ -736,7 +735,7 @@ private:
             ++stats_.skippedPrimitives;
             if (!skippedPrimLogged_[prim]) {
                 skippedPrimLogged_[prim] = true;
-                log("[reuc] skipping unsupported primitive " + std::to_string(unsigned(prim)) +
+                log("[d3d12] skipping unsupported primitive " + std::to_string(unsigned(prim)) +
                     " (vat=" + std::to_string(unsigned(vtxFmt & 7)) + " count=" + std::to_string(unsigned(vtxCount)) + ")");
             }
             return;

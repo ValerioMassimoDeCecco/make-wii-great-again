@@ -1,4 +1,4 @@
-"""Scratch: drive Game_Native alias -> career path reacting to reuc_*.bmp screenshots.
+"""Scratch: drive the recompiled game alias -> career path reacting to frame_*.bmp screenshots.
 
 Usage: python si_adaptive.py <workdir> [--with-save <src_workdir>]
 Templates: tools/scratch/si_adaptive_templates/*.png (96x54 RGB, class_name.png).
@@ -133,7 +133,7 @@ def shot_num(p):
 
 def latest_num(wd):
     mx = -1
-    for p in wd.glob("reuc_*.bmp"):
+    for p in wd.glob("frame_*.bmp"):
         mx = max(mx, shot_num(p))
     return mx
 
@@ -148,7 +148,7 @@ def read_stats_key(wd):
     except OSError:
         return None
     for line in reversed(lines):
-        if line.startswith("[reuc] stats"):
+        if line.startswith("[d3d12] stats"):
             m = re.search(r"draws=(\d+).*?presents=(\d+).*?pending=(\d+)", line)
             g = re.search(r"gpu presents=(\d+)", line)
             if m:
@@ -180,7 +180,7 @@ def main():
     play_delay = 4.0
     if "--play-delay" in sys.argv:
         play_delay = float(sys.argv[sys.argv.index("--play-delay") + 1])
-    for p in wd.glob("reuc_*.bmp"):
+    for p in wd.glob("frame_*.bmp"):
         p.unlink()
     for name in ("native_runtime.log", "auto_drive.log", "native_stderr.log"):
         q = wd / name
@@ -303,9 +303,9 @@ def main():
             if num <= last_num:
                 time.sleep(0.15)
                 continue
-            path = wd / f"reuc_{num:03d}.bmp"
+            path = wd / f"frame_{num:03d}.bmp"
             if not path.exists():
-                cands = [q for q in wd.glob("reuc_*.bmp") if shot_num(q) == num]
+                cands = [q for q in wd.glob("frame_*.bmp") if shot_num(q) == num]
                 if not cands:
                     time.sleep(0.15)
                     continue

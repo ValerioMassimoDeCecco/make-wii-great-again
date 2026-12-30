@@ -4650,7 +4650,7 @@ inline bool PPC_MachineCheckException(PPCContext* ctx, uint32_t cia, uint32_t in
 }
 
 // eciwx/ecowx: EAR[E] (bit 0x80000000) richiesto, altrimenti DSI; poi allineamento a 4 byte.
-// Nessun EXI esterno modellato: lettura 0, scrittura senza effetto (come DolRecomp senza callback).
+// Nessun EXI esterno modellato: lettura 0, scrittura senza effetto.
 inline uint32_t PPC_Eciwx(PPCContext* ctx, uint32_t ea, uint32_t cia) {
     if ((ctx->ear & 0x80000000u) == 0u) {
         PPC_DSIException(ctx, ea, cia, PPC_DSI_EAR_DISABLED);

@@ -1,4 +1,4 @@
-"""Scratch: launch Game_Native (no script) and drive the alias -> career path with real-time key taps.
+"""Scratch: launch the recompiled game (no script) and drive the alias -> career path with real-time key taps.
 
 Usage: python si_auto.py <workdir> [--with-save <src_workdir>] [--stop-before-career]
 Writes progress to <workdir>/auto_drive.log. Assumes saved NAND copied by caller if desired.
@@ -55,7 +55,7 @@ def main():
     stop_before = "--stop-before-career" in sys.argv
     if "--with-save" in sys.argv:
         with_save = pathlib.Path(sys.argv[sys.argv.index("--with-save") + 1])
-    for p in wd.glob("reuc_*.bmp"):
+    for p in wd.glob("frame_*.bmp"):
         p.unlink()
     for name in ("native_runtime.log", "auto_drive.log"):
         q = wd / name

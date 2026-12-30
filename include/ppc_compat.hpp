@@ -27,7 +27,7 @@ inline bool PPC_RegInWrappedRange(uint32_t start, uint32_t count, uint32_t reg) 
     return false;
 }
 
-// Validazione encoding: rispecchia ppc_decode di DolRecomp (gli encoding non
+// Validazione encoding: rispecchia la decodifica PowerPC di riferimento (gli encoding non
 // riconosciuti consegnano program exception ILLEGAL). Extra WiiRecomp preservati:
 // parola 0 = padding/nop, fsqrts (op59 xo5=22), fsqrt/fre (op63 xo5=22/24).
 inline bool PPC_IsInvalidEncoding(uint32_t raw) {

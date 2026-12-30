@@ -90,21 +90,42 @@ else()
 endif()
 
 # 3. Target del Gioco Finale Nativo (Windows Win32 / DirectX 12)
-# Quando 'recompiled_game.cpp' viene generato da wiirecomp, questo target produce Game_Native.exe
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game.cpp")
+# I sorgenti generati da wiirecomp (file principale/parti/header condiviso) vengono
+# riconosciuti dal marcatore in prima riga: il nome dell'eseguibile deriva dallo stem
+# del file principale, cioe' dall'input ricompilato.
+set(WII_GAME_MAIN_SOURCE "")
+set(WII_GAME_GENERATED_SOURCES "")
+file(GLOB _wii_root_cpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+foreach(_f ${_wii_root_cpp})
+    file(READ "${_f}" _head LIMIT 256)
+    string(FIND "${_head}" "Wii Universal AOT Recompiler (file principale)" _main_pos)
+    string(FIND "${_head}" "Wii Universal AOT Recompiler (file parte)" _part_pos)
+    if(NOT _main_pos EQUAL -1)
+        set(WII_GAME_MAIN_SOURCE "${_f}")
+        list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
+    elseif(NOT _part_pos EQUAL -1)
+        list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
+    endif()
+endforeach()
+if(WII_GAME_MAIN_SOURCE)
+    get_filename_component(WII_GAME_OUTPUT_NAME "${WII_GAME_MAIN_SOURCE}" NAME_WLE)
     # Il ricompilatore puo' suddividere il codice generato in piu' TU
-    # (recompiled_game_1.cpp, ...) compilabili in parallelo su tutti i core.
-    file(GLOB RECOMPILED_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game*.cpp")
+    # (<stem>_1.cpp, ...) compilabili in parallelo su tutti i core.
     if(WIN32)
         add_executable(Game_Native WIN32
             src/runtime/native_main.cpp
-            ${RECOMPILED_SOURCES}
+            ${WII_GAME_GENERATED_SOURCES}
         )
     else()
         add_executable(Game_Native
             src/runtime/native_main_linux.cpp
-            ${RECOMPILED_SOURCES}
+            ${WII_GAME_GENERATED_SOURCES}
         )
+    endif()
+    set_target_properties(Game_Native PROPERTIES OUTPUT_NAME "${WII_GAME_OUTPUT_NAME}")
+    if(MINGW)
+        # clang -Wl, splitting breaks the auto-generated implib name when the exe stem has a comma.
+        set_target_properties(Game_Native PROPERTIES ARCHIVE_OUTPUT_NAME "Game_Native_import")
     endif()
     if(NOT MSVC)
         # -O2 sull'intero target: il codice generato compila molto piu' in fretta
@@ -114,8 +135,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game.cpp")
     # PCH sugli header runtime pesanti: senza, ogni TU parte li riparsa e li
     # riottimizza, annullando il guadagno dello split parallelo su tutti i core.
     # L'header condiviso generato (solo con --split > 1) fa parte della PCH.
-    file(GLOB WII_GAME_SHARED_HEADER CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game_shared.hpp")
+    set(WII_GAME_SHARED_HEADER "")
+    file(GLOB _wii_root_hpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp")
+    foreach(_f ${_wii_root_hpp})
+        file(READ "${_f}" _head LIMIT 256)
+        string(FIND "${_head}" "Wii Universal AOT Recompiler (header condiviso)" _shared_pos)
+        if(NOT _shared_pos EQUAL -1)
+            set(WII_GAME_SHARED_HEADER "${_f}")
+        endif()
+    endforeach()
     target_compile_definitions(Game_Native PRIVATE NOMINMAX)
     target_precompile_headers(Game_Native PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include/wii_runtime.hpp
@@ -313,12 +341,12 @@ if(WII_BUILD_TESTS)
         target_include_directories(test_gx_d3d12_gpu PRIVATE include)
         target_link_libraries(test_gx_d3d12_gpu PRIVATE d3d12 dxgi d3dcompiler)
         add_test(NAME gx_d3d12_gpu COMMAND test_gx_d3d12_gpu)
-        # GPU portata da ReUC-Recomp: conversione pixel-format copie EFB su D3D12 (skip 77 senza device).
-        add_executable(test_reuc_gpu tests/test_reuc_gpu.cpp)
-        target_include_directories(test_reuc_gpu PRIVATE include)
-        target_link_libraries(test_reuc_gpu PRIVATE d3d12 dxgi d3dcompiler user32)
-        add_test(NAME reuc_gpu COMMAND test_reuc_gpu)
-        set_tests_properties(reuc_gpu PROPERTIES SKIP_RETURN_CODE 77)
+        # Renderer D3D12: conversione pixel-format copie EFB (skip 77 senza device).
+        add_executable(test_gx_d3d12_renderer tests/test_gx_d3d12_renderer.cpp)
+        target_include_directories(test_gx_d3d12_renderer PRIVATE include)
+        target_link_libraries(test_gx_d3d12_renderer PRIVATE d3d12 dxgi d3dcompiler user32)
+        add_test(NAME gx_d3d12_renderer COMMAND test_gx_d3d12_renderer)
+        set_tests_properties(gx_d3d12_renderer PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 
     # Coerenza degli hook libc risolti per firma (cluster heap tutto HLE o tutto guest).
@@ -392,7 +420,7 @@ if(WII_BUILD_TESTS)
         message(WARNING "Python 3 not found: test_rel_loader built but not registered with CTest")
     endif()
 
-    # Umbrella target for CI: build every regression test without building Studio.
+    # Target complessivo per CI: compila tutti i test di regressione senza Studio.
     add_custom_target(WiiRecomp_Tests DEPENDS
         test_build_log test_studio_version test_rel_loader test_wiimote_feedback
         test_asset_formats test_system_ios test_input_script test_audio_ax test_gx_visual test_gx_runtime
@@ -400,6 +428,6 @@ if(WII_BUILD_TESTS)
         rel_runtime_compile_check test_codegen_split
     )
     if(WIN32)
-        add_dependencies(WiiRecomp_Tests test_gx_d3d12 test_gx_d3d12_gpu test_reuc_gpu)
+        add_dependencies(WiiRecomp_Tests test_gx_d3d12 test_gx_d3d12_gpu test_gx_d3d12_renderer)
     endif()
 endif()

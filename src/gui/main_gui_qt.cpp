@@ -198,13 +198,38 @@ find_package(OpenSSL REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 find_package(Threads REQUIRED)
-file(GLOB RECOMPILED_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game*.cpp")
-add_executable(Game_Native src/runtime/native_main_linux.cpp ${RECOMPILED_SOURCES})
-target_compile_options(Game_Native PRIVATE -O2)
-target_compile_definitions(Game_Native PRIVATE NOMINMAX)
-file(GLOB WII_GAME_SHARED_HEADER CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game_shared.hpp")
-target_precompile_headers(Game_Native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/wii_runtime.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/ppc_bitops.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/mod_engine.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/rel_runtime.hpp ${WII_GAME_SHARED_HEADER})
-target_link_libraries(Game_Native PRIVATE OpenSSL::Crypto PkgConfig::SDL2 Threads::Threads)
+set(WII_GAME_MAIN_SOURCE "")
+set(WII_GAME_GENERATED_SOURCES "")
+file(GLOB _wii_root_cpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+foreach(_f ${_wii_root_cpp})
+    file(READ "${_f}" _head LIMIT 256)
+    string(FIND "${_head}" "Wii Universal AOT Recompiler (file principale)" _main_pos)
+    string(FIND "${_head}" "Wii Universal AOT Recompiler (file parte)" _part_pos)
+    if(NOT _main_pos EQUAL -1)
+        set(WII_GAME_MAIN_SOURCE "${_f}")
+        list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
+    elseif(NOT _part_pos EQUAL -1)
+        list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
+    endif()
+endforeach()
+if(WII_GAME_MAIN_SOURCE)
+    get_filename_component(WII_GAME_OUTPUT_NAME "${WII_GAME_MAIN_SOURCE}" NAME_WLE)
+    add_executable(Game_Native src/runtime/native_main_linux.cpp ${WII_GAME_GENERATED_SOURCES})
+    set_target_properties(Game_Native PROPERTIES OUTPUT_NAME "${WII_GAME_OUTPUT_NAME}")
+    target_compile_options(Game_Native PRIVATE -O2)
+    target_compile_definitions(Game_Native PRIVATE NOMINMAX)
+    set(WII_GAME_SHARED_HEADER "")
+    file(GLOB _wii_root_hpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp")
+    foreach(_f ${_wii_root_hpp})
+        file(READ "${_f}" _head LIMIT 256)
+        string(FIND "${_head}" "Wii Universal AOT Recompiler (header condiviso)" _shared_pos)
+        if(NOT _shared_pos EQUAL -1)
+            set(WII_GAME_SHARED_HEADER "${_f}")
+        endif()
+    endforeach()
+    target_precompile_headers(Game_Native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/wii_runtime.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/ppc_bitops.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/mod_engine.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/rel_runtime.hpp ${WII_GAME_SHARED_HEADER})
+    target_link_libraries(Game_Native PRIVATE OpenSSL::Crypto PkgConfig::SDL2 Threads::Threads)
+endif()
 )CMAKE";
     std::ofstream f(ws / "CMakeLists.txt", std::ios::binary | std::ios::trunc);
     if (!f) return false;
@@ -216,10 +241,15 @@ target_link_libraries(Game_Native PRIVATE OpenSSL::Crypto PkgConfig::SDL2 Thread
 bool PrepareStudioWorkspace(const std::filesystem::path& ws) {
     std::error_code ec;
     const auto ready = ws / ".studio-ready";
-    if (std::filesystem::exists(ready, ec) && std::filesystem::exists(ws / "CMakeLists.txt", ec))
-        return true;
+    if (std::filesystem::exists(ready, ec) && std::filesystem::exists(ws / "CMakeLists.txt", ec)) {
+        std::ifstream rf(ready, std::ios::binary);
+        std::string commit;
+        std::getline(rf, commit);
+        if (!commit.empty() && commit.back() == '\r') commit.pop_back();
+        if (commit == WiiPort::BuildCommit()) return true;
+    }
     if (!ExtractEmbeddedRuntime(ws) || !WriteWorkspaceCMakeLists(ws)) return false;
-    std::ofstream marker(ready, std::ios::binary);
+    std::ofstream marker(ready, std::ios::binary | std::ios::trunc);
     marker << WiiPort::BuildCommit();
     marker.close();
     return static_cast<bool>(marker);
@@ -337,6 +367,12 @@ bool RunRecompilerInline(const std::filesystem::path& dolPath, const std::filesy
     return rc == 0;
 }
 
+std::filesystem::path DerivedGameExe(const std::filesystem::path& root,
+                                     const std::filesystem::path& inputPath) {
+    return root / "build" / "Release" /
+           std::filesystem::path(RecompilerOutputStem(inputPath.string()));
+}
+
 bool RunProcessCapture(const QString& program, const QStringList& args, const std::filesystem::path& workingDir) {
     const QString cmdDisplay = program + QLatin1Char(' ') + args.join(QLatin1Char(' '));
     AppendConsoleLog(QStringLiteral("[PROC] Avvio: ") + cmdDisplay);
@@ -397,7 +433,8 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
 
     AppendConsoleLog(QStringLiteral(""));
     AppendConsoleLog(QStringLiteral("[STEP 1/3] Traduzione statica AOT del bytecode PowerPC -> C++..."));
-    const std::filesystem::path recompiledCpp = root / "recompiled_game.cpp";
+    const std::string outputStem = RecompilerOutputStem(dolPath.string());
+    const std::filesystem::path recompiledCpp = root / (outputStem + ".cpp");
     if (!RunRecompilerInline(dolPath, recompiledCpp)) {
         AppendConsoleLog(QStringLiteral("[FATALE] Ricompilazione PowerPC fallita!"));
         g_BuildOk.store(false);
@@ -407,7 +444,7 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
     {
         std::error_code ec;
         const auto sz = std::filesystem::file_size(recompiledCpp, ec);
-        AppendConsoleLog(QStringLiteral("[STEP 1/3] OK! File recompiled_game.cpp generato con successo") +
+        AppendConsoleLog(QStringLiteral("[STEP 1/3] OK! File ") + QString::fromStdString(outputStem + ".cpp") + QStringLiteral(" generato con successo") +
                          (ec ? QStringLiteral(".") : QStringLiteral(" (%1 byte).").arg((qulonglong)sz)));
     }
 
@@ -435,7 +472,8 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
             AppendConsoleLog(QStringLiteral("[STEP 2/3] OK! File DOL aggiornato per il runtime") +
                              (ec ? QStringLiteral(".") : QStringLiteral(" (%1 byte).").arg((qulonglong)sz)));
         } else {
-            AppendConsoleLog(QStringLiteral("[STEP 2/3] Immagine disco WBFS/ISO collegata direttamente a Game_Native: ") +
+            AppendConsoleLog(QStringLiteral("[STEP 2/3] Immagine disco WBFS/ISO collegata direttamente a ") +
+                             QString::fromStdString(outputStem) + QStringLiteral(": ") +
                              QString::fromStdString(dolPath.string()));
         }
     } catch (const std::exception& e) {
@@ -469,7 +507,8 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
     }
 
     AppendConsoleLog(QStringLiteral(""));
-    AppendConsoleLog(QStringLiteral("[STEP 3/3] Compilazione eseguibile nativo Linux (ELF x86_64) Game_Native con CMake / SDL2 (parallela su ") +
+    AppendConsoleLog(QStringLiteral("[STEP 3/3] Compilazione eseguibile nativo Linux (ELF x86_64) ") +
+                     QString::fromStdString(outputStem) + QStringLiteral(" con CMake / SDL2 (parallela su ") +
                      QString::number(LogicalCoreCount()) + QStringLiteral(" core)..."));
     const QStringList buildArgs = {
         QStringLiteral("--build"), QStringLiteral("build"), QStringLiteral("--config"), QStringLiteral("Release"),
@@ -477,13 +516,13 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
         QStringLiteral("--target"), QStringLiteral("Game_Native")
     };
     if (!RunProcessCapture(cmakeExe, buildArgs, root)) {
-        AppendConsoleLog(QStringLiteral("[FATALE] Compilazione C++ di Game_Native fallita!"));
+        AppendConsoleLog(QStringLiteral("[FATALE] Compilazione C++ di ") + QString::fromStdString(outputStem) + QStringLiteral(" fallita!"));
         g_BuildOk.store(false);
         g_BuildDone.store(true);
         return;
     }
 
-    const std::filesystem::path builtExe = root / "build" / "Release" / "Game_Native";
+    const std::filesystem::path builtExe = root / "build" / "Release" / outputStem;
     {
         std::error_code ec;
         const auto sz = std::filesystem::file_size(builtExe, ec);
@@ -491,12 +530,12 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
                          (ec ? QStringLiteral(" (file_size non disponibile)") : QStringLiteral(" (%1 byte)").arg((qulonglong)sz)));
     }
     const bool ok = std::filesystem::exists(builtExe);
-    if (!ok) AppendConsoleLog(QStringLiteral("[FATALE] Game_Native non trovato dopo la compilazione."));
+    if (!ok) AppendConsoleLog(QStringLiteral("[FATALE] ") + QString::fromStdString(outputStem) + QStringLiteral(" non trovato dopo la compilazione."));
     AppendConsoleLog(QStringLiteral(""));
     AppendConsoleLog(QStringLiteral("============================================================"));
     if (ok) {
         AppendConsoleLog(QStringLiteral("  COMPILAZIONE COMPLETATA CON SUCCESSO! [100%]"));
-        AppendConsoleLog(QStringLiteral("  Eseguibile pronto (ELF Linux nativo): build/Release/Game_Native"));
+        AppendConsoleLog(QStringLiteral("  Eseguibile pronto (ELF Linux nativo): build/Release/") + QString::fromStdString(outputStem));
     } else {
         AppendConsoleLog(QStringLiteral("  COMPILAZIONE NON RIUSCITA"));
     }
@@ -577,12 +616,13 @@ public:
             statusLabel_->setText(QStringLiteral("File pronto: avvia Ricompila nativo Linux."));
             statusLabel_->setStyleSheet(QStringLiteral("color:#91C9DB;"));
         }
-        if (hasRepoSources_) {
-            const std::filesystem::path gameExe = projectRoot_ / "build" / "Release" / "Game_Native";
+        if (hasRepoSources_ && !selectedPath_.isEmpty()) {
+            const std::filesystem::path gameExe =
+                DerivedGameExe(projectRoot_, std::filesystem::path(selectedPath_.toStdString()));
             if (std::filesystem::exists(gameExe)) {
                 lastBuiltExe_ = gameExe;
                 runReady_ = HasSelectedFileQ(selectedPath_);
-                AppendConsoleLog(QStringLiteral("[GUI] Game_Native trovato: ") + QString::fromStdString(gameExe.string()));
+                AppendConsoleLog(QStringLiteral("[GUI] Eseguibile trovato: ") + QString::fromStdString(gameExe.string()));
             }
         }
         updateUiState();
@@ -873,6 +913,15 @@ private:
         selectedPath_ = path;
         autoSelectedFallback_ = false;
         runReady_ = false;
+        lastBuiltExe_.clear();
+        if (hasRepoSources_ && HasSelectedFileQ(selectedPath_)) {
+            const std::filesystem::path gameExe =
+                DerivedGameExe(projectRoot_, std::filesystem::path(selectedPath_.toStdString()));
+            if (std::filesystem::exists(gameExe)) {
+                lastBuiltExe_ = gameExe;
+                runReady_ = true;
+            }
+        }
         AppendConsoleLog(QStringLiteral("[GUI] File gioco selezionato: ") + path);
         refreshSelectedDiscLabel();
         if (HasSelectedFileQ(selectedPath_)) setStatus(QStringLiteral("File pronto: avvia Ricompila nativo Linux."), "#91C9DB");
@@ -962,8 +1011,10 @@ private:
         if (workerThread_.joinable()) workerThread_.join();
         compiling_ = false;
         if (ok) {
-            lastBuiltExe_ = projectRoot_ / "build" / "Release" / "Game_Native";
-            runReady_ = true;
+            lastBuiltExe_ = selectedPath_.isEmpty()
+                ? std::filesystem::path()
+                : DerivedGameExe(projectRoot_, std::filesystem::path(selectedPath_.toStdString()));
+            runReady_ = !lastBuiltExe_.empty() && std::filesystem::exists(lastBuiltExe_);
             setStatus(QStringLiteral("Compilazione completata: avvia gioco."), "#91C9DB");
         } else {
             runReady_ = false;
@@ -975,9 +1026,19 @@ private:
     void runGame() {
         if (updateBusy_) return;
         std::filesystem::path gameExe = lastBuiltExe_;
-        if (gameExe.empty() || !std::filesystem::exists(gameExe)) gameExe = projectRoot_ / "build" / "Release" / "Game_Native";
-        if (!std::filesystem::exists(gameExe)) gameExe = projectRoot_ / "Game_Native";
-        if (!std::filesystem::exists(gameExe)) {
+        if (gameExe.empty() || !std::filesystem::exists(gameExe)) {
+            gameExe.clear();
+            if (!selectedPath_.isEmpty()) {
+                const std::filesystem::path builtExe =
+                    DerivedGameExe(projectRoot_, std::filesystem::path(selectedPath_.toStdString()));
+                gameExe = builtExe;
+                if (!std::filesystem::exists(gameExe)) {
+                    const std::filesystem::path rootExe = projectRoot_ / builtExe.filename();
+                    if (std::filesystem::exists(rootExe)) gameExe = rootExe;
+                }
+            }
+        }
+        if (gameExe.empty() || !std::filesystem::exists(gameExe)) {
             AppendConsoleLog(QStringLiteral("[RUN] Eseguibile non trovato: ") + QString::fromStdString(gameExe.string()));
             setStatus(QStringLiteral("Eseguibile non trovato: esegui prima Ricompila nativo Linux."), "#D46A6A");
             updateUiState();

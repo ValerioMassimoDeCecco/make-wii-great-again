@@ -94,7 +94,7 @@ struct RasterVertex {
 };
 
 // Raw GX tap: receives unmodified BP/XF state, vertex streams and EFB copy commands so an
-// external renderer (ReUC D3D12) can execute them itself. Returning true skips the CPU path.
+// external renderer (D3D12) can execute them itself. Returning true skips the CPU path.
 struct RawGxSink {
     virtual ~RawGxSink() = default;
     virtual void OnRawBp(uint8_t reg, uint32_t val) { (void)reg; (void)val; }
@@ -954,7 +954,7 @@ private:
             curTexMtxIdx[6] = (val >> 12) & 0x3F;
             curTexMtxIdx[7] = (val >> 18) & 0x3F;
         } else if (reg >= 0x50 && reg <= 0x57) {
-            // CP VCD low/high are single global registers (reuc-recomp reads cp_[0x50]/cp_[0x60]);
+            // CP VCD low/high are single global registers (consumers read cp_[0x50]/cp_[0x60]);
             // keep all 8 per-VAT slots mirrored so the consumers stay simple.
             for (int i = 0; i < 8; ++i) { vcdLo[i] = val; vtxFmtCache[i].dirty = true; }
         } else if (reg >= 0x60 && reg <= 0x67) {

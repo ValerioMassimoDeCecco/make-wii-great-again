@@ -352,7 +352,7 @@ int main() {
               "bctrl: nessun case verso thunk interno");
     }
     {
-        // Emissione FP/PS verso gli helper PPC_Fp*/PPC_FpPs* (parita' DolRecomp).
+        // Emissione FP/PS verso gli helper PPC_Fp*/PPC_FpPs* (fedelta' FPU/PS 750CL).
         const std::vector<uint32_t> words = {
             0xEC2200F2, // fmuls f1, f2, f3
             0xFC811040, // fcmpo cr1, f1, f2

@@ -1,8 +1,8 @@
 #pragma once
-// Ported from ReUC-Recomp commit d5b1cc6dd7b72499a075814f61c52c39cec92f74,
-// renderer/d3d12_renderer.cpp (+ render_scale.h, native_viewport.h,
-// decal_bias.h, copy_scale.h, render_pixels.h). GPL-3.0; see LICENSE.reuc-recomp.
-// Trimmed for WiiRecomp: standalone uc::D3D12Renderer, no SDL/ImGui/Streamline/
+// Derived from GPL-3.0-or-later D3D12 renderer sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74).
+// Includes render scale, native viewport, decal bias, copy scale and render pixels helpers.
+// See LICENSE.
+// Trimmed for WiiRecomp: standalone gxr::D3D12Renderer, no SDL/ImGui/Streamline/
 // upscaling/RT/scene effects/HDR/bloom; embedded shaders; 257 samplers;
 // synchronous Present from the guest thread.
 #ifndef NOMINMAX
@@ -12,8 +12,8 @@
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
-#include "reuc_gx.hpp"
-#include "reuc_native_tev.hpp"
+#include "gx_d3d12_types.hpp"
+#include "gx_d3d12_tev.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -30,7 +30,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace uc {
+namespace gxr {
 using Microsoft::WRL::ComPtr;
 struct NativeStats {
     uint64_t presentations=0,textures=0,state_objects=0,descriptor_pools=0,late_aim_draws=0,gpu_busy_ns=0;
@@ -45,7 +45,7 @@ public:
     bool render(const gx::FramePacket& packet,bool display,uint64_t submission_serial=0);
     void resize(uint32_t width,uint32_t height);
     void set_render_scale(double scale);
-    uc::RenderPixels capture(uint64_t serial,bool efb);
+    gxr::RenderPixels capture(uint64_t serial,bool efb);
     NativeStats stats() const;
     void shutdown();
     std::vector<uint64_t> poll_completions();
@@ -194,7 +194,7 @@ private:
         slot.command->OMSetRenderTargets(count,&color,FALSE,&depth); bound_.color_count=count; bound_.depth=depth.ptr;
     }
     void drain_spec();
-    void blit(Slot&,Image&,UINT,Image&,UINT,const std::array<float,4>&,uint32_t=0,bool=true,uc::RenderExtent={},uint32_t=0);
+    void blit(Slot&,Image&,UINT,Image&,UINT,const std::array<float,4>&,uint32_t=0,bool=true,gxr::RenderExtent={},uint32_t=0);
     void draw(Slot&,const gx::DrawPacket&,const gx::FramePacket&,Image&,Image&);
     void clear(Slot&,const gx::FramePacket&,const D3D12_RECT*);
     std::vector<std::byte> readback(Image&);
@@ -406,8 +406,8 @@ inline void D3D12Renderer::initialize(HWND hwnd,uint32_t width,uint32_t height,d
     blit_vertex_=shaders::from_hex(shaders::kBlitDx12VertHex());
     blit_pixel_=shaders::from_hex(shaders::kBlitDx12FragHex());
     {
-        // WiiRecomp extension of native_blit.slang for the GX copy formats ReUC-Recomp
-        // does not emit. Both stages are compiled at runtime (DXBC) because D3D12 rejects
+        // WiiRecomp extension of native_blit.slang for the GX copy formats
+        // not emitted by the reference renderer. Both stages are compiled at runtime (DXBC) because D3D12 rejects
         // a PSO mixing the embedded DXIL blit shaders with a D3DCompile pixel shader.
         static constexpr const char* vertex_source=R"hlsl(
 cbuffer Blit : register(b0) { float4 uvRect; uint channels; uint flags; float2 pad; };
@@ -458,7 +458,7 @@ float4 fragmentMain(Output input) : SV_Target0 {
                 output.assign(bytes,bytes+code->GetBufferSize());
             } else {
                 const std::string message=messages?std::string(static_cast<const char*>(messages->GetBufferPointer()),messages->GetBufferSize()):"D3DCompile failed";
-                std::fprintf(stderr,"[reuc] extended blit shader compile failed (%s): %s\n",entry,message.c_str());
+                std::fprintf(stderr,"[d3d12] extended blit shader compile failed (%s): %s\n",entry,message.c_str());
             }
         };
         compile(vertex_source,"vertexMain","vs_5_0",extended_blit_vertex_);
@@ -741,7 +741,7 @@ inline ID3D12PipelineState* D3D12Renderer::pipeline(const gx::DrawPacket& draw,b
     if (const double ms=std::chrono::duration<double,std::milli>(Clock::now()-began).count(); ms>=2) std::fprintf(stderr,"[pipeline] new ubershader PSO compiled on the render thread: %.1f ms\n",ms);
     ++stats_.state_objects; return pipelines_.emplace(key,std::move(state)).first->second.Get();
 }
-inline void D3D12Renderer::blit(Slot& slot,Image& source,UINT source_mip,Image& destination,UINT destination_mip,const std::array<float,4>& uv,uint32_t channels,bool linear,uc::RenderExtent area,uint32_t flags) {
+inline void D3D12Renderer::blit(Slot& slot,Image& source,UINT source_mip,Image& destination,UINT destination_mip,const std::array<float,4>& uv,uint32_t channels,bool linear,gxr::RenderExtent area,uint32_t flags) {
     using namespace d3d_detail;
     const bool extended=channels>2 || (channels!=2 && (flags & gx::kCopyFlagEfb)!=0);
     auto& pipeline=extended?extended_blit_pipeline_:blit_pipeline_;
@@ -1031,7 +1031,7 @@ inline std::vector<std::byte> D3D12Renderer::readback(Image& target) {
     for (UINT row=0;row<rows;++row) std::memcpy(result.data()+size_t(row)*size_t(row_bytes),static_cast<std::byte*>(mapped)+footprint.Offset+size_t(row)*footprint.Footprint.RowPitch,size_t(row_bytes));
     D3D12_RANGE empty{}; staging->Unmap(0,&empty); return result;
 }
-inline uc::RenderPixels D3D12Renderer::capture(uint64_t serial,bool efb) {
+inline gxr::RenderPixels D3D12Renderer::capture(uint64_t serial,bool efb) {
     using namespace d3d_detail;
     if (!serial || serial!=(efb?last_efb_:last_output_)) throw std::invalid_argument("DirectX capture serial is no longer retained");
     idle(); auto target=efb?efb_:output_;
@@ -1042,7 +1042,7 @@ inline uc::RenderPixels D3D12Renderer::capture(uint64_t serial,bool efb) {
     D3D12_TEXTURE_COPY_LOCATION source{}; source.pResource=target->resource.Get(); source.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     D3D12_TEXTURE_COPY_LOCATION destination{}; destination.pResource=readback_target.Get(); destination.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; destination.PlacedFootprint=footprint;
     slot->command->CopyTextureRegion(&destination,0,0,0,&source,nullptr); wait(submit(*slot,0),UINT64_MAX);
-    uc::RenderPixels pixels; pixels.serial=serial; pixels.width=target->width; pixels.height=target->height; pixels.rgba.resize(size_t(pixels.width)*pixels.height*4);
+    gxr::RenderPixels pixels; pixels.serial=serial; pixels.width=target->width; pixels.height=target->height; pixels.rgba.resize(size_t(pixels.width)*pixels.height*4);
     void* mapped=nullptr; D3D12_RANGE range{0,size_t(total)}; check(readback_target->Map(0,&range,&mapped),"Map DirectX readback");
     for (UINT row=0;row<rows;++row) std::memcpy(pixels.rgba.data()+size_t(row)*pixels.width*4,static_cast<std::byte*>(mapped)+footprint.Offset+size_t(row)*footprint.Footprint.RowPitch,size_t(row_bytes));
     D3D12_RANGE empty{}; readback_target->Unmap(0,&empty); return pixels;
@@ -1070,4 +1070,4 @@ inline void D3D12Renderer::shutdown() {
     width_=height_=0; last_serial_=last_efb_=last_output_=0;
     std::lock_guard lock(spec_mutex_); spec_done_.clear();
 }
-} // namespace uc
+} // namespace gxr

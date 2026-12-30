@@ -1,8 +1,11 @@
 // End-to-end codegen test on a synthetic DOL:
-//  - --split 1 mantiene il file unico legacy e ripulisce parti/header stale;
+//  - il nome di default deriva dallo stem dell'input (spazi, parentesi, virgole);
+//  - --split 1 mantiene il file unico legacy, con marcatore (file principale), e ripulisce
+//    parti/header stale;
 //  - --split 2 genera l'header condiviso con preambolo e prototipi una sola volta,
 //    file principale e parti lo includono senza duplicarli;
-//  - il passaggio da split 2 a split 1 rimuove header condiviso e file parte.
+//  - il passaggio da split 2 a split 1 rimuove header condiviso e file parte;
+//  - i sorgenti generati da input precedenti vengono rimossi tramite il marcatore in prima riga.
 #include "recompiler_api.hpp"
 #include <cstdio>
 #include <filesystem>
@@ -32,6 +35,14 @@ static std::string ReadText(const fs::path& p) {
     return ss.str();
 }
 
+static std::string FirstLine(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::string line;
+    std::getline(f, line);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    return line;
+}
+
 static void WriteText(const fs::path& p, const std::string& s) {
     std::ofstream f(p, std::ios::binary | std::ios::trunc);
     f << s;
@@ -52,7 +63,8 @@ static size_t Count(const std::string& text, const std::string& needle) {
 
 static int Run(const std::string& dolPath, const std::string& outPath, const std::string& split,
                std::string& captured) {
-    std::vector<std::string> args = {"wiirecomp", dolPath, outPath};
+    std::vector<std::string> args = {"wiirecomp", dolPath};
+    if (!outPath.empty()) args.push_back(outPath);
     if (!split.empty()) {
         args.push_back("--split");
         args.push_back(split);
@@ -74,9 +86,33 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: test_codegen_split <test.dol> <out_dir> <large.dol>\n");
         return 2;
     }
-    const std::string dolPath = argv[1];
-    const fs::path outRoot = argv[2];
-    const std::string largeDolPath = argv[3];
+    const std::string dolPath = fs::absolute(fs::path(argv[1])).string();
+    const fs::path outRoot = fs::absolute(fs::path(argv[2]));
+    const std::string largeDolPath = fs::absolute(fs::path(argv[3])).string();
+
+    // --- Stem dell'output: preserva spazi/parentesi/virgole, sanifica il resto ---
+    {
+        Check(RecompilerOutputStem("Need for Speed - Undercover (Europe) (Es,It).rvz") ==
+                  "Need for Speed - Undercover (Europe) (Es,It)",
+              "stem keeps spaces, parentheses and commas");
+        Check(RecompilerOutputStem("C:\\games\\My Game (USA).wbfs") == "My Game (USA)",
+              "stem ignores directories");
+        Check(RecompilerOutputStem("/games/My Game (USA, EU).iso") == "My Game (USA, EU)",
+              "stem handles forward slashes");
+        Check(RecompilerOutputStem("game.v2.dol") == "game.v2", "stem strips only last extension");
+        Check(RecompilerOutputStem("a<b>c:d\"e|f?g*h.dol") == "a_b_c_d_e_f_g_h",
+              "stem replaces invalid filename characters");
+        Check(RecompilerOutputStem(std::string("a\tb") + char(1) + ".dol") == "a_b_",
+              "stem replaces control characters");
+        Check(RecompilerOutputStem("game. . .dol") == "game", "stem trims trailing dots/spaces");
+        Check(RecompilerOutputStem("game;v2.dol") == "game_v2", "stem replaces CMake list separator");
+        Check(RecompilerOutputStem("") == "game", "empty stem falls back to game");
+        Check(RecompilerOutputStem("...dol") == "game", "dots-only stem falls back to game");
+        Check(RecompilerOutputStem("C:\\") == "game", "drive root falls back to game");
+        Check(RecompilerOutputStem("\\\\.\\PhysicalDrive2") == "game",
+              "raw device falls back to game");
+        Check(RecompilerOutputStem("/dev/sr0") == "game", "device node falls back to game");
+    }
 
     // --- --split 1: file unico legacy + pulizia file stale ---
     {
@@ -93,6 +129,8 @@ int main(int argc, char** argv) {
         Check(rc == 0, "split 1 exit code");
         Check(!fs::exists(dir / "recompiled_game_shared.hpp"), "split 1 removes stale shared header");
         Check(!fs::exists(dir / "recompiled_game_3.cpp"), "split 1 removes stale part");
+        Check(FirstLine(mainPath).find("(file principale)") != std::string::npos,
+              "split 1 marks main file");
 
         const std::string main = ReadText(mainPath);
         Check(Contains(main, "#include <windows.h>"), "split 1 keeps inline preamble");
@@ -142,6 +180,12 @@ int main(int argc, char** argv) {
         Check(Contains(headerText, "extern PPCContext g_GameContext;"),
               "shared header declares g_GameContext extern");
         Check(Count(headerText, "(PPCContext* ctx);") == 2, "shared header lists all prototypes once");
+        Check(FirstLine(mainPath).find("(file principale)") != std::string::npos,
+              "split 2 main has main marker");
+        Check(FirstLine(headerPath).find("(header condiviso)") != std::string::npos,
+              "split 2 header has shared marker");
+        Check(FirstLine(partPath).find("(file parte)") != std::string::npos,
+              "split 2 part has part marker");
 
         Check(Contains(main, "#include \"recompiled_game_shared.hpp\""), "main includes shared header");
         Check(!Contains(main, "#include <windows.h>"), "main has no duplicated preamble");
@@ -181,6 +225,69 @@ int main(int argc, char** argv) {
         const std::string main = ReadText(mainPath);
         Check(Contains(main, "#include <windows.h>"), "switch to split 1 restores inline preamble");
         Check(Count(main, "(PPCContext* ctx);") == 2, "switch to split 1 restores inline prototypes");
+        Check(FirstLine(mainPath).find("(file principale)") != std::string::npos,
+              "switch to split 1 keeps main marker");
+    }
+
+    // --- Nome derivato dallo stem, marcatori e pulizia cross-stem ---
+    {
+        const fs::path dir = outRoot / "derived_name";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir);
+        const std::string legacyMarker =
+            "// Codice generato automaticamente da Wii Universal AOT Recompiler";
+        WriteText(dir / "recompiled_game.cpp", legacyMarker + "\n// legacy main\n");
+        WriteText(dir / "recompiled_game_1.cpp", legacyMarker + " (file parte)\n// legacy part\n");
+        WriteText(dir / "recompiled_game_shared.hpp", legacyMarker + " (header condiviso)\n");
+        WriteText(dir / "Other Game (USA).cpp", legacyMarker + " (file principale)\n// other stem\n");
+        WriteText(dir / "Other Game (USA)_2.cpp", legacyMarker + " (file parte)\n");
+        WriteText(dir / "Other Game (USA)_shared.hpp", legacyMarker + " (header condiviso)\n");
+        WriteText(dir / "user_source.cpp", "// user file, not generated\n");
+
+        const std::string stem = "Need for Speed - Undercover (Europe) (Es,It)";
+        const fs::path mainPath = dir / (stem + ".cpp");
+        std::string log;
+        int rc = Run(dolPath, mainPath.string(), "2", log);
+        Check(rc == 0, "derived name split exit code");
+        Check(fs::exists(mainPath), "derived main file name");
+        Check(fs::exists(dir / (stem + "_shared.hpp")), "derived shared header name");
+        Check(fs::exists(dir / (stem + "_1.cpp")), "derived part file name");
+        Check(!fs::exists(dir / "recompiled_game.cpp"), "cleanup removes legacy generated main");
+        Check(!fs::exists(dir / "recompiled_game_1.cpp"), "cleanup removes legacy generated part");
+        Check(!fs::exists(dir / "recompiled_game_shared.hpp"), "cleanup removes legacy shared header");
+        Check(!fs::exists(dir / "Other Game (USA).cpp"), "cleanup removes main of another stem");
+        Check(!fs::exists(dir / "Other Game (USA)_2.cpp"), "cleanup removes part of another stem");
+        Check(!fs::exists(dir / "Other Game (USA)_shared.hpp"),
+              "cleanup removes shared header of another stem");
+        Check(fs::exists(dir / "user_source.cpp"), "cleanup keeps non-generated cpp");
+        if (fs::exists(mainPath) && fs::exists(dir / (stem + "_shared.hpp")) &&
+            fs::exists(dir / (stem + "_1.cpp"))) {
+            const std::string main = ReadText(mainPath);
+            const std::string headerText2 = ReadText(dir / (stem + "_shared.hpp"));
+            const std::string partText2 = ReadText(dir / (stem + "_1.cpp"));
+            Check(FirstLine(mainPath).find("(file principale)") != std::string::npos,
+                  "derived main has main marker");
+            Check(FirstLine(dir / (stem + "_shared.hpp")).find("(header condiviso)") != std::string::npos,
+                  "derived shared header has marker");
+            Check(FirstLine(dir / (stem + "_1.cpp")).find("(file parte)") != std::string::npos,
+                  "derived part has marker");
+            Check(Contains(main, "#include \"" + stem + "_shared.hpp\""),
+                  "derived main includes derived shared header");
+            Check(Contains(partText2, "#include \"" + stem + "_shared.hpp\""),
+                  "derived part includes derived shared header");
+            Check(Contains(headerText2, "void Func_0x80004000(PPCContext* ctx);"),
+                  "derived shared header has prototypes");
+        }
+
+        rc = Run(dolPath, mainPath.string(), "1", log);
+        Check(rc == 0, "derived name split 1 rerun exit code");
+        Check(!fs::exists(dir / (stem + "_shared.hpp")), "rerun split 1 removes derived shared header");
+        Check(!fs::exists(dir / (stem + "_1.cpp")), "rerun split 1 removes derived part");
+        Check(fs::exists(mainPath), "rerun split 1 keeps derived main");
+        Check(FirstLine(mainPath).find("(file principale)") != std::string::npos,
+              "derived single-file main has main marker");
+        Check(fs::exists(dir / "user_source.cpp"), "rerun keeps non-generated cpp");
     }
 
     // --- Input piccolo: default (auto) resta file unico ---
@@ -195,6 +302,33 @@ int main(int argc, char** argv) {
         Check(rc == 0, "default auto small exit code");
         Check(!fs::exists(dir / "recompiled_game_shared.hpp"), "default auto small stays single file");
         Check(fs::exists(mainPath), "default auto small writes main file");
+    }
+
+    // --- Output di default senza argomento: nome derivato dallo stem dell'input ---
+    {
+        const fs::path dir = outRoot / "default_name";
+        const fs::path cwd = dir / "run";
+        const fs::path inputDir = dir / "input";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(cwd);
+        fs::create_directories(inputDir);
+        const fs::path namedDol = inputDir / "Need for Speed - Undercover (Europe) (Es,It).dol";
+        fs::copy_file(dolPath, namedDol, fs::copy_options::overwrite_existing);
+        const fs::path prev = fs::current_path();
+        fs::current_path(cwd);
+        std::string log;
+        const int rc = Run(namedDol.string(), "", "", log);
+        fs::current_path(prev);
+        Check(rc == 0, "default output exit code");
+        const fs::path expected = cwd / "Need for Speed - Undercover (Europe) (Es,It).cpp";
+        Check(fs::exists(expected), "default output derives name from input stem");
+        Check(Contains(log, "Need for Speed - Undercover (Europe) (Es,It).cpp"),
+              "default output logged with derived name");
+        if (fs::exists(expected)) {
+            Check(FirstLine(expected).find("(file principale)") != std::string::npos,
+                  "default output has main marker");
+        }
     }
 
     // --- DOL grande: auto (default) e --split 1 alzano comunque il numero di TU ---

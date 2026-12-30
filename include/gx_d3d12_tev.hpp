@@ -1,16 +1,16 @@
 #pragma once
-// Ported from ReUC-Recomp commit d5b1cc6dd7b72499a075814f61c52c39cec92f74,
-// renderer/native_tev.{h,cpp}. GPL-3.0; see LICENSE.reuc-recomp.
+// Derived from GPL-3.0-or-later D3D12 renderer sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74).
+// Native TEV shader compilation; see LICENSE.
 // Trimmed for WiiRecomp: one variant (scene-less DirectX packets), embedded HLSL
-// from reuc_shaders_data.hpp, in-memory shader cache only.
+// from gx_d3d12_shaders_data.hpp, in-memory shader cache only.
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
-#include "reuc_gx.hpp"
-#include "reuc_shaders_data.hpp"
+#include "gx_d3d12_types.hpp"
+#include "gx_d3d12_shaders_data.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -29,7 +29,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace uc {
+namespace gxr {
 using TevWords=std::array<uint32_t,67>;
 class TevShaders {
 public:
@@ -177,4 +177,4 @@ inline void TevShaders::post(std::function<void()> task) {
     { std::lock_guard lock(mutex_); if (stop_) return; queue_.push_front({{},{},false,std::move(task)}); }
     wake_.notify_one();
 }
-} // namespace uc
+} // namespace gxr

@@ -27,7 +27,7 @@ bool CheckEstimateTables() {
         0x3FF8000000000000ull, 0x408F400000000000ull, 0xC008000000000000ull,
     };
     // Attesi: Dolphin FloatUtilsTest ApproximateReciprocalSquareRoot; i due QNaN con payload
-    // conservano il payload (solo quiet bit), come fa il 750CL/DolRecomp.
+    // conservano il payload (solo quiet bit), come fa il 750CL.
     static constexpr std::array<uint64_t, 57> rsqrte = {
         0x7FF0000000000000ull, 0x617FFE8000000000ull, 0x60BFFE8000000000ull, 0x5FE000082C000000ull,
         0x5FDFFE8000000000ull, 0x5FDFFE8000000000ull, 0x3FEFFE8000000000ull, 0x1FF000082C000000ull,

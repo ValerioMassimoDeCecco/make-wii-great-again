@@ -31,10 +31,10 @@ starts there. In this project they have precise meanings:
 
 | Term | Meaning in WiiRecomp | Code example |
 | :--- | :--- | :--- |
-| **Static (AOT) recompilation** | The PowerPC instructions of a `.dol` are translated once into C++; the compiler produces an x86-64 binary that executes those instructions without runtime fetch/decode | `include/ppc_lifter.hpp` → `src/recompiler/main.cpp` → `recompiled_game.cpp` |
+| **Static (AOT) recompilation** | The PowerPC instructions of a `.dol` are translated once into C++; the compiler produces an x86-64 binary that executes those instructions without runtime fetch/decode | `include/ppc_lifter.hpp` → `src/recompiler/main.cpp` → `<input stem>.cpp` |
 | **HLE (High-Level Emulation)** | A hardware subsystem is not emulated: its *interface* is reimplemented in C++ with equivalent behavior | `include/ios_ipc.hpp` (IOS/Starlet), `ProcessAxCommandList` (DSP/AX) |
 | **Software emulation** | Hardware behavior is reproduced in software without dedicated acceleration | `include/gx_fifo.hpp` (CPU GX rasterizer) |
-| **Native (in this README)** | Machine code of the game's CPU executed directly by the host CPU, with no per-instruction interpretative loop | `Game_Native.exe` (Windows), `Game_Native` (Linux) |
+| **Native (in this README)** | Machine code of the game's CPU executed directly by the host CPU, with no per-instruction interpretative loop | `<input stem>.exe` (Windows), `<input stem>` (Linux) |
 
 **What this project is:** an experimental PowerPC→C++ recompiler with Windows and Linux runtimes that
 reimplement the console's peripherals. The game's CPU is native; the platform is not.
@@ -68,15 +68,17 @@ not the recompiled code: the profile exposes these costs in `gxProc`, `gxRast` a
 
 | | **AOT build** |
 | :--- | :--- |
-| What it produces | `recompiled_game.cpp` (generated C++) → `Game_Native.exe` (Windows) / `Game_Native` (Linux) |
+| What it produces | `<input stem>.cpp` (generated C++) → `<input stem>.exe` (Windows) / `<input stem>` (Linux) |
 | CPU engine | **AOT**: reachable code is translated offline; unregistered indirect branches use the fallback interpreter |
 | Requires compiler/CMake | Yes (Visual Studio 2022 or MinGW-w64 on Windows; GCC/Clang, CMake, SDL2 and OpenSSL dev on Linux) |
 | Type of conversion | static, offline |
 | CMake target | `Game_Native` |
 
-`Game_Native.exe` (Windows) / `Game_Native` (Linux) is the project's only runnable artifact. The runtime (`wii_runtime.hpp`,
-`gx_fifo.hpp`, `ios_ipc.hpp`) is the same for every game: only the `recompiled_game.cpp`
-generated from the `.dol` in use changes. There is no dynamic compilation: no PowerPC instruction
+`<input stem>.exe` (Windows) / `<input stem>` (Linux) is the project's only runnable artifact;
+the executable is named after the stem of the input file (for example
+`Need for Speed - Undercover (Europe) (Es,It).exe`). The runtime (`wii_runtime.hpp`,
+`gx_fifo.hpp`, `ios_ipc.hpp`) is the same for every game: only the generated `<input stem>.cpp`
+built from the `.dol` in use changes. There is no dynamic compilation: no PowerPC instruction
 is translated while the game runs.
 
 ---
@@ -268,12 +270,14 @@ When the build finishes, `build/Release/` (or `build-linux/Release/` on Linux) c
 
 1. `WiiRecomp_Studio.exe` / `WiiRecomp_Studio`: GUI to select the `.dol` and start the build.
 2. `wiirecomp.exe` / `wiirecomp`: static recompiler CLI (`.dol` → C++).
-3. `Game_Native.exe` / `Game_Native`: the game executable **recompiled to C++** (static recompilation only).
+3. `<input stem>.exe` / `<input stem>`: the game executable **recompiled to C++** (static recompilation only), named after the input file stem (spaces, parentheses and commas kept; invalid filename characters and `;` replaced with `_`).
 
-`recompiled_game.cpp` is generated locally by Studio or `wiirecomp.exe` / `wiirecomp` and is not
-tracked in git. `Game_Native.exe` / `Game_Native` only exists if it is present and was generated
-for the `.dol` in use: a file generated from another game contains functions and hooks that do not
-exist in this one.
+The generated `<input stem>.cpp` (plus `<input stem>_N.cpp` parts and `<input stem>_shared.hpp`
+when split) is produced locally by Studio or `wiirecomp.exe` / `wiirecomp` and is not tracked in
+git. Regenerating removes previously generated sources from the same output directory, even when
+they come from a different input name. The executable only exists if it was built for the `.dol`
+in use: a file generated from another game contains functions and hooks that do not exist in
+this one.
 
 ### Installing Studio (per-OS, customizable)
 
@@ -336,8 +340,8 @@ pkg-config, SDL2 and OpenSSL development packages (`libsdl2-dev`, `libssl-dev` o
 2. Drag a `.dol` (or `.wbfs`/`.iso`) into the window or click **"Sfoglia..."** (Browse).
 3. Click **"Ricompila in EXE"** (Recompile):
    - the system performs the static PowerPC → C++ translation;
-   - it invokes CMake and the C++ compiler to produce `Game_Native.exe` on Windows or
-     `Game_Native` on Linux;
+   - it invokes CMake and the C++ compiler to produce `<input stem>.exe` on Windows or
+     `<input stem>` on Linux;
    - every step and all compiler output appear in real time in the lower console.
      Use **Info**, **Warning**, and **Errori** to show or hide each level. Messages are
      white, yellow, and red respectively. The console scrolls vertically.
@@ -377,22 +381,26 @@ scripting.
 If you prefer command-line tools or want to script the pipeline:
 
 ### 1. Translate the .DOL into C++ code
+Without an output path the generated file is named after the input file stem in the current
+directory (`path\to\game.dol` produces `game.cpp`; a second argument overrides it and must end
+in `.cpp` for the build to pick it up as the main file).
+
 **Windows:**
 ```powershell
-.\build\Release\wiirecomp.exe path\to\game.dol recompiled_game.cpp
+.\build\Release\wiirecomp.exe path\to\game.dol
 ```
 **Linux:**
 ```bash
-./build-linux/Release/wiirecomp path/to/game.dol recompiled_game.cpp
+./build-linux/Release/wiirecomp path/to/game.dol
 ```
 
 *Optional:* if you have a symbol map file:
 
 ```powershell
-.\build\Release\wiirecomp.exe path\to\game.dol recompiled_game.cpp --symbols symbols.map
+.\build\Release\wiirecomp.exe path\to\game.dol game.cpp --symbols symbols.map
 ```
 ```bash
-./build-linux/Release/wiirecomp path/to/game.dol recompiled_game.cpp --symbols symbols.map
+./build-linux/Release/wiirecomp path/to/game.dol game.cpp --symbols symbols.map
 ```
 
 ### 2. Copy the DOL file for the static sections
@@ -406,6 +414,10 @@ cp path/to/game.dol build-linux/Release/boot.dol
 ```
 
 ### 3. Build the native executable
+CMake finds the generated main/part source files and the shared header by the marker on their
+first line, and names the output executable after the main generated file stem. The CMake target
+is still called `Game_Native`.
+
 **Windows:**
 ```powershell
 cmake --build build --config Release --target Game_Native
@@ -418,11 +430,11 @@ cmake --build build-linux --parallel --target Game_Native
 ### 4. Run
 **Windows:**
 ```powershell
-.\build\Release\Game_Native.exe
+.\build\Release\game.exe
 ```
 **Linux:**
 ```bash
-./build-linux/Release/Game_Native
+./build-linux/Release/game
 ```
 
 The runtime reads `game_path.txt` next to the executable or `boot.dol` in `build/Release/`
@@ -622,7 +634,7 @@ written yet.
 
 The claims in this README can be checked with three commands and one log.
 
-1. **Execution composition** — run `Game_Native.exe` (Windows) or `Game_Native` (Linux) and read
+1. **Execution composition** — run `<input stem>.exe` (Windows) or `<input stem>` (Linux) and read
    the `[PROF]` line every 2 seconds (currently emitted by the Windows runtime only):
    it contains `steps` (instructions executed), `int=` (instructions executed by the fallback
    interpreter), `topOp`, plus `gxProc/gxRast/gxTex/gxCp`. The build is AOT-only: there is no
@@ -648,11 +660,11 @@ files and symbols.
 The runtime displays, as the image, the memory pointed to by the XFB address. If that address is
 wrong, you see "noise". Typical causes and checks:
 
-1. **Stale `recompiled_game.cpp`.** It must be regenerated for *every* `.dol` (WiiRecomp Studio
-   does this on each build, or run `wiirecomp.exe game.dol recompiled_game.cpp` on Windows /
-   `wiirecomp game.dol recompiled_game.cpp` on Linux). A
-   `recompiled_game.cpp` generated from another DOL contains hooks for addresses that do not
-   exist in this DOL.
+1. **Stale generated `.cpp`.** It must be regenerated for *every* `.dol` (WiiRecomp Studio
+   does this on each build, or run `wiirecomp.exe game.dol` on Windows / `wiirecomp game.dol` on
+   Linux). Regeneration removes older generated sources in the output directory, so mixing
+   different inputs is not an issue; a generated file from another DOL contains hooks for
+   addresses that do not exist in this DOL.
 2. **Unrecognized libogc functions.** The recompiler finds functions to hook *by signature* (not
    by address) and prints `[LIBOGC] Funzioni libogc riconosciute: N/M`. If
    `VIDEO_SetNextFramebuffer` is not found, the DOL uses a libogc version different from the
@@ -663,8 +675,8 @@ wrong, you see "noise". Typical causes and checks:
      `sbrk_r` must be hooked *all together or not at all*: a native `malloc` freed by the game's
      `free` (or the reverse) would corrupt the heap. When a single one cannot be resolved, every
      heap hook is dropped on purpose and the game keeps its own allocator. Signatures are regenerated with
-   `python tools/gen_signatures.py recompiled_game.cpp include/libogc_signatures.hpp`, starting
-   from a `recompiled_game.cpp` generated from the reference DOL.
+   `python tools/gen_signatures.py <input stem>.cpp include/libogc_signatures.hpp`, starting
+   from the generated `.cpp` of the reference DOL.
 3. **Game console.** At startup the `[HOOKS] ...` and `[VI] XFB (...) = 0x...` lines are printed:
    they show which hooks are active and which framebuffer was registered. The full log is in
    `native_runtime.log`.

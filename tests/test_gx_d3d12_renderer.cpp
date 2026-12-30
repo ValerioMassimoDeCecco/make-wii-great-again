@@ -1,14 +1,14 @@
-// Test della GPU portata da ReUC-Recomp in WiiRecomp:
+// Test della GPU D3D12 in WiiRecomp:
 // - asserzioni CPU su decodifica texture, trasformazioni, decodifica vertici/indici,
 //   helper viewport/scala, dati shader e prelude TEV;
-// - hook diretti del bridge GX->ReUC (stato non inizializzato, nessun dump);
+// - hook diretti del bridge GX->D3D12 (stato non inizializzato, nessun dump);
 // - hook FIFO raw tramite GXCommandProcessor.PushData;
 // - test hardware D3D12 (finestra nascosta) sulla conversione pixel-format delle copie EFB;
 //   se D3D12 hardware non e' disponibile il test termina con 77 (SKIP_RETURN_CODE).
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include "reuc_gx_bridge.hpp"
+#include "gx_d3d12_bridge.hpp"
 
 #include <algorithm>
 #include <array>
@@ -687,12 +687,12 @@ static bool isLowerHex(std::string_view s) {
 static void testShaderData() {
     struct Blob { const char* name; std::string_view hex; size_t chars; };
     const Blob blobs[] = {
-        {"kSmokeDx12VertHex", uc::shaders::kSmokeDx12VertHex(), 49608},
-        {"kSmokeDx12FragHex", uc::shaders::kSmokeDx12FragHex(), 374992},
-        {"kSmokeDx11VertHex", uc::shaders::kSmokeDx11VertHex(), 54760},
-        {"kSmokeLogicDx12FragHex", uc::shaders::kSmokeLogicDx12FragHex(), 375280},
-        {"kBlitDx12VertHex", uc::shaders::kBlitDx12VertHex(), 7400},
-        {"kBlitDx12FragHex", uc::shaders::kBlitDx12FragHex(), 9224},
+        {"kSmokeDx12VertHex", gxr::shaders::kSmokeDx12VertHex(), 49608},
+        {"kSmokeDx12FragHex", gxr::shaders::kSmokeDx12FragHex(), 374992},
+        {"kSmokeDx11VertHex", gxr::shaders::kSmokeDx11VertHex(), 54760},
+        {"kSmokeLogicDx12FragHex", gxr::shaders::kSmokeLogicDx12FragHex(), 375280},
+        {"kBlitDx12VertHex", gxr::shaders::kBlitDx12VertHex(), 7400},
+        {"kBlitDx12FragHex", gxr::shaders::kBlitDx12FragHex(), 9224},
     };
     bool shapeOk = true, prefixOk = true, lenOk = true;
     for (const auto& b : blobs) {
@@ -703,16 +703,16 @@ static void testShaderData() {
     CHECK(shapeOk, "blob shader: hex minuscolo e pari");
     CHECK(prefixOk, "blob shader: iniziano con DXBC (44584243)");
     CHECK(lenOk, "blob shader: lunghezze esatte");
-    CHECK(uc::shaders::from_hex("4458") == (std::vector<char>{'D', 'X'}), "from_hex 4458");
-    CHECK(uc::shaders::from_hex("44584243") == (std::vector<char>{'D', 'X', 'B', 'C'}), "from_hex DXBC");
+    CHECK(gxr::shaders::from_hex("4458") == (std::vector<char>{'D', 'X'}), "from_hex 4458");
+    CHECK(gxr::shaders::from_hex("44584243") == (std::vector<char>{'D', 'X', 'B', 'C'}), "from_hex DXBC");
 
-    const auto spec = uc::shaders::kSmokeSpecHlsl();
+    const auto spec = gxr::shaders::kSmokeSpecHlsl();
     CHECK(spec.size() == 50527, "kSmokeSpecHlsl size 50527");
     CHECK(spec.find("UC_TEV(") != std::string_view::npos, "kSmokeSpecHlsl contiene UC_TEV(");
     CHECK(spec.find("dcl_indexrange") == std::string_view::npos, "kSmokeSpecHlsl senza dcl_indexrange");
     CHECK(spec.find("v[") == std::string_view::npos, "kSmokeSpecHlsl senza v[");
 
-    uc::TevWords words{};
+    gxr::TevWords words{};
     words[0] = 1; words[1] = 0xE4E4E4E4u; words[2] = 0x88FFFu; words[3] = 0x88070u; words[4] = 0x40u;
     std::string want = "static const uint uc_tev[67]={";
     for (size_t i = 0; i < words.size(); ++i) {
@@ -721,18 +721,18 @@ static void testShaderData() {
         want += 'u';
     }
     want += "};\n#define UC_TEV(i) uc_tev[i]\n";
-    const std::string prelude = uc::TevShaders::prelude(words);
+    const std::string prelude = gxr::TevShaders::prelude(words);
     CHECK(prelude == want, "TevShaders::prelude esatto");
 
     {
-        uc::TevShaders shaders({}, true);
+        gxr::TevShaders shaders({}, true);
         CHECK(shaders.available() && shaders.blocking(), "TevShaders blocking disponibile");
-        const uc::TevShaders::Entry* e = shaders.get(0, words);
+        const gxr::TevShaders::Entry* e = shaders.get(0, words);
         CHECK(e != nullptr && e->code != nullptr && e->code->size() >= 4, "TevShaders::get compila variante 0");
         CHECK(e && e->code && e->code->size() >= 4 && std::memcmp(e->code->data(), "DXBC", 4) == 0, "bytecode PS inizia con DXBC");
         CHECK(shaders.get(1, words) == nullptr, "TevShaders variante 1 assente");
         CHECK(shaders.compiled() == 1 && shaders.pending() == 0, "TevShaders compiled 1 pending 0");
-        const uc::TevShaders::Entry* again = shaders.get(0, words);
+        const gxr::TevShaders::Entry* again = shaders.get(0, words);
         CHECK(again == e, "TevShaders cache hit");
     }
 }
@@ -745,9 +745,9 @@ static bool logContains(const std::vector<std::string>& logs, std::string_view n
 
 static void testBridgeHooks() {
     GXCommandProcessor gx;
-    uc::D3D12Renderer renderer;
+    gxr::D3D12Renderer renderer;
     std::vector<std::string> logs;
-    ReUcGxBridge bridge(gx, renderer, [&](const std::string& m) { logs.push_back(m); });
+    GxD3d12Bridge bridge(gx, renderer, [&](const std::string& m) { logs.push_back(m); });
     const auto stats = [&] { return bridge.stats(); };
     gx.vcdLo[0] = 0x2200;
     gx.vatA[0] = 0x14009;
@@ -1050,7 +1050,7 @@ static HWND createHiddenTestWindow() {
     WNDCLASSW wc{};
     wc.lpfnWndProc = DefWindowProcW;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"WiiRecompReUcTest";
+    wc.lpszClassName = L"WiiRecompGxD3d12Test";
     RegisterClassW(&wc); // gia' registrata in-process: irrilevante
     return CreateWindowExW(0, wc.lpszClassName, L"", WS_POPUP, 0, 0, 128, 72, nullptr, nullptr, wc.hInstance, nullptr);
 }
@@ -1063,7 +1063,7 @@ struct CopyScenario {
     std::array<int, 4> expected;
 };
 
-static bool pixelNear(const uc::RenderPixels& img, uint32_t x, uint32_t y, const std::array<int, 4>& want, int tol) {
+static bool pixelNear(const gxr::RenderPixels& img, uint32_t x, uint32_t y, const std::array<int, 4>& want, int tol) {
     const size_t off = (size_t(y) * img.width + x) * 4;
     if (off + 4 > img.rgba.size()) return false;
     for (size_t i = 0; i < 4; ++i)
@@ -1078,7 +1078,7 @@ static int testGpuCopies() {
         return 77;
     }
     _putenv_s("UC_DX_SPEC_SYNC", "1");
-    uc::D3D12Renderer renderer;
+    gxr::D3D12Renderer renderer;
     try {
         renderer.initialize(hwnd, 128, 72, 0.5, 16.0 / 9.0);
     } catch (const std::exception& error) {
@@ -1176,7 +1176,7 @@ static int testGpuCopies() {
             drawPacket.draws.push_back(std::move(draw));
             CHECK(renderer.render(drawPacket, false), (label + ": render draw").c_str());
 
-            const uc::RenderPixels shot = renderer.capture(drawPacket.serial, true);
+            const gxr::RenderPixels shot = renderer.capture(drawPacket.serial, true);
             CHECK(shot.width == 640 && shot.height == 480 && shot.rgba.size() == size_t(640) * 480 * 4,
                   (label + ": capture EFB 640x480 RGBA8").c_str());
             const bool center = pixelNear(shot, 320, 240, sc.expected, 1);

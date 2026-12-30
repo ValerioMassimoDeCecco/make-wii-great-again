@@ -216,6 +216,13 @@ static std::wstring AsciiToWide(const std::string& s) {
     return out;
 }
 
+static std::filesystem::path DerivedGameExe(const std::filesystem::path& root,
+                                            const std::filesystem::path& inputPath) {
+    const std::wstring stem =
+        std::filesystem::path(RecompilerOutputStem(inputPath.string())).wstring();
+    return root / L"build" / L"Release" / (stem + L".exe");
+}
+
 static void RemoveUpdateTempFiles() {
     if (!g_UpdateInstaller.empty()) {
         DeleteFileW(g_UpdateInstaller.c_str());
@@ -618,10 +625,15 @@ static bool WriteWorkspaceCMakeLists(const std::filesystem::path& ws);
 static bool PrepareStudioWorkspace(const std::filesystem::path& ws) {
     std::error_code ec;
     const auto ready = ws / ".studio-ready";
-    if (std::filesystem::exists(ready, ec) && std::filesystem::exists(ws / "CMakeLists.txt", ec))
-        return true;
+    if (std::filesystem::exists(ready, ec) && std::filesystem::exists(ws / "CMakeLists.txt", ec)) {
+        std::ifstream rf(ready, std::ios::binary);
+        std::string commit;
+        std::getline(rf, commit);
+        if (!commit.empty() && commit.back() == '\r') commit.pop_back();
+        if (commit == WiiPort::BuildCommit()) return true;
+    }
     if (!ExtractEmbeddedRuntime(ws) || !WriteWorkspaceCMakeLists(ws)) return false;
-    std::ofstream marker(ready, std::ios::binary);
+    std::ofstream marker(ready, std::ios::binary | std::ios::trunc);
     marker << WiiPort::BuildCommit();
     marker.close();
     return static_cast<bool>(marker);
@@ -654,18 +666,47 @@ else()
     set(WII_XINPUT xinput)
     set(WII_XAUDIO2 xaudio2)
 endif()
-file(GLOB RECOMPILED_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game*.cpp")
-add_executable(Game_Native WIN32 src/runtime/native_main.cpp ${RECOMPILED_SOURCES})
-if(NOT MSVC)
-    target_compile_options(Game_Native PRIVATE -O2)
+set(WII_GAME_MAIN_SOURCE "")
+set(WII_GAME_GENERATED_SOURCES "")
+file(GLOB _wii_root_cpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+foreach(_f ${_wii_root_cpp})
+    file(READ "${_f}" _head LIMIT 256)
+    string(FIND "${_head}" "Wii Universal AOT Recompiler (file principale)" _main_pos)
+    string(FIND "${_head}" "Wii Universal AOT Recompiler (file parte)" _part_pos)
+    if(NOT _main_pos EQUAL -1)
+        set(WII_GAME_MAIN_SOURCE "${_f}")
+        list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
+    elseif(NOT _part_pos EQUAL -1)
+        list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
+    endif()
+endforeach()
+if(WII_GAME_MAIN_SOURCE)
+    get_filename_component(WII_GAME_OUTPUT_NAME "${WII_GAME_MAIN_SOURCE}" NAME_WLE)
+    add_executable(Game_Native WIN32 src/runtime/native_main.cpp ${WII_GAME_GENERATED_SOURCES})
+    set_target_properties(Game_Native PROPERTIES OUTPUT_NAME "${WII_GAME_OUTPUT_NAME}")
+    if(MINGW)
+        # clang -Wl, splitting breaks the auto-generated implib name when the exe stem has a comma.
+        set_target_properties(Game_Native PROPERTIES ARCHIVE_OUTPUT_NAME "Game_Native_import")
+    endif()
+    if(NOT MSVC)
+        target_compile_options(Game_Native PRIVATE -O2)
+    endif()
+    target_compile_definitions(Game_Native PRIVATE NOMINMAX)
+    set(WII_GAME_SHARED_HEADER "")
+    file(GLOB _wii_root_hpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp")
+    foreach(_f ${_wii_root_hpp})
+        file(READ "${_f}" _head LIMIT 256)
+        string(FIND "${_head}" "Wii Universal AOT Recompiler (header condiviso)" _shared_pos)
+        if(NOT _shared_pos EQUAL -1)
+            set(WII_GAME_SHARED_HEADER "${_f}")
+        endif()
+    endforeach()
+    target_precompile_headers(Game_Native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/wii_runtime.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/ppc_bitops.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/mod_engine.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/rel_runtime.hpp ${WII_GAME_SHARED_HEADER})
+    if(MSVC)
+        target_compile_options(Game_Native PRIVATE /bigobj /MP)
+    endif()
+    target_link_libraries(Game_Native PRIVATE d3d12 dxgi d3dcompiler ${WII_XAUDIO2} ${WII_XINPUT} bcrypt winmm)
 endif()
-target_compile_definitions(Game_Native PRIVATE NOMINMAX)
-file(GLOB WII_GAME_SHARED_HEADER CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/recompiled_game_shared.hpp")
-target_precompile_headers(Game_Native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/wii_runtime.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/ppc_bitops.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/mod_engine.hpp ${CMAKE_CURRENT_SOURCE_DIR}/include/rel_runtime.hpp ${WII_GAME_SHARED_HEADER})
-if(MSVC)
-    target_compile_options(Game_Native PRIVATE /bigobj /MP)
-endif()
-target_link_libraries(Game_Native PRIVATE d3d12 dxgi d3dcompiler ${WII_XAUDIO2} ${WII_XINPUT} bcrypt winmm)
 )CMAKE";
     std::ofstream f(ws / "CMakeLists.txt", std::ios::binary | std::ios::trunc);
     if (!f) return false;
@@ -1642,6 +1683,14 @@ static void SetSelectedFile(const std::wstring& path) {
     g_SelectedDolPath = path;
     g_AutoSelectedFallback = false;
     g_RunReady = false;
+    g_LastBuiltExe.clear();
+    if (g_HasRepoSources) {
+        std::filesystem::path gameExe = DerivedGameExe(g_ProjectRoot, std::filesystem::path(path));
+        if (std::filesystem::exists(gameExe)) {
+            g_LastBuiltExe = gameExe;
+            g_RunReady = true;
+        }
+    }
     AppendConsoleLog(L"[INFO] File gioco selezionato: " + path);
     RefreshSelectedDiscLabel();
     g_StatusText = DefaultStatusText();
@@ -1884,7 +1933,9 @@ void CompilationTask(std::wstring dolPathStr) {
     // 1. Traduzione statica in-process: il motore del recompiler è linkato in questo exe.
     AppendConsoleLog(L"");
     AppendConsoleLog(L"[STEP 1/3] Traduzione statica AOT del bytecode PowerPC -> C++...");
-    std::filesystem::path recompiledCpp = root / "recompiled_game.cpp";
+    const std::wstring outputStem =
+        std::filesystem::path(RecompilerOutputStem(dolPath.string())).wstring();
+    std::filesystem::path recompiledCpp = root / (outputStem + L".cpp");
 
     if (!RunRecompilerInline(dolPath, recompiledCpp)) {
         AppendConsoleLog(L"[FATALE] Ricompilazione PowerPC fallita!");
@@ -1894,7 +1945,7 @@ void CompilationTask(std::wstring dolPathStr) {
     {
         std::error_code ec;
         auto sz = std::filesystem::file_size(recompiledCpp, ec);
-        AppendConsoleLog(L"[STEP 1/3] OK! File recompiled_game.cpp generato con successo" +
+        AppendConsoleLog(L"[STEP 1/3] OK! File " + outputStem + L".cpp generato con successo" +
                          (ec ? L"." : L" (" + std::to_wstring((unsigned long long)sz) + L" byte)."));
     }
 
@@ -1925,7 +1976,7 @@ void CompilationTask(std::wstring dolPathStr) {
             AppendConsoleLog(L"[STEP 2/3] OK! File DOL aggiornato per il runtime" +
                              (ec ? L"." : L" (" + std::to_wstring((unsigned long long)sz) + L" byte)."));
         } else {
-            AppendConsoleLog(L"[STEP 2/3] Immagine disco WBFS/ISO collegata direttamente a Game_Native: " + dolPath.wstring());
+            AppendConsoleLog(L"[STEP 2/3] Immagine disco WBFS/ISO collegata direttamente a " + outputStem + L".exe: " + dolPath.wstring());
         }
     } catch (const std::exception& e) {
         AppendConsoleLog(L"[ATTENZIONE] Preparazione percorso gioco: " + std::wstring(e.what(), e.what() + strlen(e.what())));
@@ -1974,7 +2025,7 @@ void CompilationTask(std::wstring dolPathStr) {
 
     // 5. Compilazione C++ con CMake / MSBuild in Release
     AppendConsoleLog(L"");
-    AppendConsoleLog(L"[STEP 3/3] Compilazione eseguibile nativo Game_Native.exe con CMake / DirectX 12 (parallela su " + std::to_wstring(LogicalCoreCount()) + L" core)...");
+    AppendConsoleLog(L"[STEP 3/3] Compilazione eseguibile nativo " + outputStem + L".exe con CMake / DirectX 12 (parallela su " + std::to_wstring(LogicalCoreCount()) + L" core)...");
     AppendConsoleLog(L"[INFO] Processi paralleli attivi: " + std::to_wstring(LogicalCoreCount()) + L" core logici;");
     AppendConsoleLog(L"[INFO] Uscita di compilazione in tempo reale in basso (ogni comando per-core e' tracciato).");
     std::wstring cmdBuildGame = L"\"" + cmakeExe + L"\" --build build --config Release --verbose --parallel " + std::to_wstring(LogicalCoreCount()) + L" --target Game_Native";
@@ -1988,12 +2039,12 @@ void CompilationTask(std::wstring dolPathStr) {
     }
 
     if (!LogAndRun(L"[BUILD]", cmdBuildGame, root)) {
-        AppendConsoleLog(L"[FATALE] Compilazione C++ di Game_Native.exe fallita!");
+        AppendConsoleLog(L"[FATALE] Compilazione C++ di " + outputStem + L".exe fallita!");
         PostMessageW(g_hWndMain, WM_APP_BUILD_DONE, FALSE, 0);
         return;
     }
 
-    std::filesystem::path builtExe = root / "build" / "Release" / "Game_Native.exe";
+    std::filesystem::path builtExe = root / "build" / "Release" / (outputStem + L".exe");
     {
         std::error_code ec;
         auto sz = std::filesystem::file_size(builtExe, ec);
@@ -2004,7 +2055,7 @@ void CompilationTask(std::wstring dolPathStr) {
     AppendConsoleLog(L"");
     AppendConsoleLog(L"============================================================");
     AppendConsoleLog(L"  COMPILAZIONE COMPLETATA CON SUCCESSO! [100%]");
-    AppendConsoleLog(L"  Eseguibile pronto: build/Release/Game_Native.exe");
+    AppendConsoleLog(L"  Eseguibile pronto: build/Release/" + outputStem + L".exe");
     AppendConsoleLog(L"============================================================");
     AppendConsoleLog(L"[INFO] Fine pipeline. Tutti i comandi di compilazione sono stati tracciati sopra.");
 
@@ -2099,10 +2150,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 g_StatusKind = StatusKind::Info;
             }
 
-            // Verifica se Game_Native.exe esiste già (solo repo): l'avvio resta disponibile
-            // solo quando c'è anche un file selezionato.
-            if (g_HasRepoSources) {
-                std::filesystem::path gameExe = g_ProjectRoot / "build" / "Release" / "Game_Native.exe";
+            // Verifica se l'eseguibile derivato dall'input esiste gia' (solo repo):
+            // l'avvio resta disponibile solo quando c'e' anche un file selezionato.
+            if (g_HasRepoSources && !g_SelectedDolPath.empty()) {
+                std::filesystem::path gameExe =
+                    DerivedGameExe(g_ProjectRoot, std::filesystem::path(g_SelectedDolPath));
                 if (std::filesystem::exists(gameExe)) {
                     g_LastBuiltExe = gameExe;
                     g_RunReady = HasSelectedFile();
@@ -2352,10 +2404,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 if (g_UpdateBusy) return 0;
                 std::filesystem::path gameExe = g_LastBuiltExe;
                 if (gameExe.empty() || !std::filesystem::exists(gameExe)) {
-                    gameExe = g_ProjectRoot / "build" / "Release" / "Game_Native.exe";
-                }
-                if (!std::filesystem::exists(gameExe)) {
-                    gameExe = g_ProjectRoot / "Game_Native.exe";
+                    gameExe.clear();
+                    if (!g_SelectedDolPath.empty()) {
+                        const std::filesystem::path builtExe =
+                            DerivedGameExe(g_ProjectRoot, std::filesystem::path(g_SelectedDolPath));
+                        gameExe = builtExe;
+                        if (!std::filesystem::exists(gameExe)) {
+                            const std::filesystem::path rootExe = g_ProjectRoot / builtExe.filename();
+                            if (std::filesystem::exists(rootExe)) gameExe = rootExe;
+                        }
+                    }
                 }
 
                 if (std::filesystem::exists(gameExe)) {
@@ -2518,8 +2576,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             SetWindowTextW(g_hBtnCompile, L"Ricompila in EXE");
             if (ok) {
-                g_LastBuiltExe = g_ProjectRoot / "build" / "Release" / "Game_Native.exe";
-                g_RunReady = true;
+                g_LastBuiltExe = g_SelectedDolPath.empty()
+                    ? std::filesystem::path()
+                    : DerivedGameExe(g_ProjectRoot, std::filesystem::path(g_SelectedDolPath));
+                g_RunReady = !g_LastBuiltExe.empty();
                 g_StatusText = L"Compilazione completata: avvia gioco.";
                 g_StatusKind = StatusKind::Success;
             } else {

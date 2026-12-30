@@ -17,7 +17,7 @@ Il FIFO GX guest standard non è compatibile 1:1 con il FIFO Aurora:
 
 ## Design proposto
 
-- Nuovo adapter `AuroraGxFifoBridge`: legge il FIFO guest tramite tap read-only, espande le display list, converte gli array base, inietta i metadata texture/TLUT/copy dallo shadow BP + RAM guest, inoltra draw e vertici invariati al FIFO Aurora. La risoluzione texture/copy si ispira a `include/reuc_gx_bridge.hpp`, senza condividere il renderer ReUC.
+- Nuovo adapter `AuroraGxFifoBridge`: legge il FIFO guest tramite tap read-only, espande le display list, converte gli array base, inietta i metadata texture/TLUT/copy dallo shadow BP + RAM guest, inoltra draw e vertici invariati al FIFO Aurora. La risoluzione texture/copy si ispira a `include/gx_d3d12_bridge.hpp`, senza condividere il renderer D3D12.
 - Aurora gestisce EFB, XFB e presentazione: backend `BACKEND_VULKAN`, `allowCpuAdapter=false`, finestra SDL3 gestita da Aurora o superficie X11; Dawn su driver Vulkan Intel.
 - Target Linux separato selezionato a build time; nessun effetto su default, CPU Linux e DX12 Windows.
 
@@ -35,14 +35,14 @@ Il FIFO GX guest standard non è compatibile 1:1 con il FIFO Aurora:
 1. `CMakeLists.txt`:
    - opzione `WII_ENABLE_VULKAN_AURORA` default `OFF`;
    - se `ON`: richiede CMake >= 3.25, abilita linguaggio C, integra Aurora (FetchContent pinnato o `FETCHCONTENT_SOURCE_DIR_AURORA`) con `AURORA_ENABLE_DVD/CARD/THP=OFF`, `RMLUI=OFF`, Dawn Vulkan, SDL3 di sistema;
-   - nuovo target Linux `Game_Native_Aurora` con gli stessi `recompiled_game*.cpp` + nuovo entrypoint;
+   - nuovo target Linux `Game_Native_Aurora` con gli stessi sorgenti generati `<input stem>*.cpp` + nuovo entrypoint;
    - con `OFF` nessun cambio di comportamento.
 2. `include/gx_fifo.hpp`:
    - solo hook observer opzionale per tap del flusso FIFO grezzo (no-op se non impostato). Necessario perché `ProcessFifo()` consuma internamente `fifoStream` e `RawGxSink` non espone né byte FIFO né CP arraybase. Nessuna modifica a parsing, CPU o DX12.
 
 ### Non previste modifiche
 
-`include/wii_runtime.hpp`, `src/recompiler/`, codice generato, `src/runtime/native_main.cpp`, `src/runtime/native_main_linux.cpp`, `include/config_manager.hpp`, `include/reuc_gx_bridge.hpp`.
+`include/wii_runtime.hpp`, `src/recompiler/`, codice generato, `src/runtime/native_main.cpp`, `src/runtime/native_main_linux.cpp`, `include/config_manager.hpp`, `include/gx_d3d12_bridge.hpp`.
 
 Limite noto: `src/gui/main_gui_qt.cpp` incorpora solo `native_main_linux.cpp`; i progetti esportati da Studio non avrebbero il target Vulkan finché non si tocca anche quello (fuori scope salvo richiesta).
 
@@ -65,10 +65,10 @@ Limite noto: `src/gui/main_gui_qt.cpp` incorpora solo `native_main_linux.cpp`; i
 
 ## Rischi
 
-- Copertura incompleta del FIFO guest (draw indicizzati, display list annidate, EFB copy, XFB): possibili differenze visive rispetto a DX12/ReUC.
+- Copertura incompleta del FIFO guest (draw indicizzati, display list annidate, EFB copy, XFB): possibili differenze visive rispetto a DX12.
 - Threading: gioco su thread CPU separato dal thread render; FIFO Aurora e lettura host pointer di MEM1/MEM2 richiedono sincronizzazione/modalità Drain; rischio race/crash.
 - Prestazioni/validazione su GPU Intel; eventuali errori Dawn/Aurora upstream richiederebbero patch locali su Aurora pinnata.
-- Licenza: Aurora MIT; l'adapter che riprende logica da `reuc_gx_bridge.hpp` (GPL-3.0 già nel repo) va tenuto separato con attribuzione.
+- Licenza: Aurora MIT; l'adapter che riprende logica da `gx_d3d12_bridge.hpp` (GPL-3.0 già nel repo) va tenuto separato con attribuzione.
 - Non testabile in questo ambiente: build/run DX12 Windows; il confronto screenshot richiede i file di riferimento DX12 forniti dall'utente.
 
 ## Verifica Fase 3

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Rebuild the embedded uber smoke pixel shaders (specialized HLSL source and
-DirectX 12 DXIL blobs) from ReUC-Recomp's smoke.slang with the WiiRecomp shader
-patches, and update include/reuc_shaders_data.hpp.
+DirectX 12 DXIL blobs) from smoke.slang with the WiiRecomp shader patches, and
+update include/gx_d3d12_shaders_data.hpp.
 
 Usage:
-  python tools/reuc_shaders/embed_smoke_ps.py            # rebuild + rewrite header
-  python tools/reuc_shaders/embed_smoke_ps.py --check    # verify only, write nothing
+  python tools/gx_shaders/embed_smoke_ps.py            # rebuild + rewrite header
+  python tools/gx_shaders/embed_smoke_ps.py --check    # verify only, write nothing
 
 Patches applied in a temporary copy of renderer/shaders:
   smoke_static_texcoord.patch       static texcoord selection (vertex shader)
   tev_indirect_disabled_stage.patch TEV indirect transform on every stage, sampling still
                                     gated by the texture enable bit (GX hardware behavior)
 
-Original commands from reuc-recomp/cmake/directx_shaders.cmake:
+Original commands used to compile the reference shader sources:
   slangc smoke.slang -DUC_DIRECTX -DUBER -DUC_SPEC -entry fragmentMain -stage fragment \
       -target hlsl -profile sm_5_0 -o smoke.spec.hlsl
   slangc smoke.slang -DUC_DIRECTX -DUBER -entry fragmentMain -stage fragment \
@@ -29,8 +29,8 @@ import subprocess
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-DEFAULT_REUC_SHADERS = pathlib.Path(r"C:\Users\Valerio\Desktop\reuc-recomp\renderer\shaders")
-DEFAULT_HEADER = ROOT / "include" / "reuc_shaders_data.hpp"
+DEFAULT_SHADERS = ROOT / "renderer" / "shaders"
+DEFAULT_HEADER = ROOT / "include" / "gx_d3d12_shaders_data.hpp"
 PATCHES = [
     pathlib.Path(__file__).with_name("smoke_static_texcoord.patch"),
     pathlib.Path(__file__).with_name("tev_indirect_disabled_stage.patch"),
@@ -105,7 +105,7 @@ def format_spec(data):
 
 def compile_shaders(slangc, source_dir):
     outputs = {}
-    with tempfile.TemporaryDirectory(prefix="reuc_smoke_ps_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="gx_smoke_ps_") as tmp:
         tmp = pathlib.Path(tmp)
         shaders = tmp / "renderer" / "shaders"
         shaders.mkdir(parents=True)
@@ -124,13 +124,13 @@ def compile_shaders(slangc, source_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reuc-shaders", type=pathlib.Path, default=DEFAULT_REUC_SHADERS)
+    ap.add_argument("--gx-shaders", type=pathlib.Path, default=DEFAULT_SHADERS)
     ap.add_argument("--slangc", default="slangc")
     ap.add_argument("--out", type=pathlib.Path, default=DEFAULT_HEADER)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
 
-    outputs = compile_shaders(args.slangc, args.reuc_shaders)
+    outputs = compile_shaders(args.slangc, args.gx_shaders)
     header = args.out.read_text(encoding="utf-8")
     ok = True
     for name, data in outputs.items():
