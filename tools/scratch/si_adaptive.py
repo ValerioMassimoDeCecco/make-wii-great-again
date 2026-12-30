@@ -436,6 +436,26 @@ def main():
                         last_act["difficulty"] = now
                         acted = True
                         log(wd, f"retry difficolta A a {elapsed:.0f}s")
+                elif cls in ("dialog", "career_dialog"):
+                    tap(h, "DOWN", 150, 600)
+                    tap(h, "A", 220, 0)
+                    acted = True
+                    log(wd, f"{cls} in post_diff a {elapsed:.0f}s: DOWN+A")
+                elif cls == "save":
+                    tap(h, "A", 220, 0)
+                    acted = True
+                    log(wd, f"save in post_diff a {elapsed:.0f}s: A")
+                elif cls == "keyboard":
+                    if kb_armed:
+                        for name, hold, gap in (("A", 180, 350), ("RIGHT", 150, 350), ("RIGHT", 150, 350),
+                                                ("A", 180, 350), ("RIGHT", 150, 350), ("RIGHT", 150, 350),
+                                                ("A", 180, 450), ("PLUS", 220, 0)):
+                            tap(h, name, hold, gap)
+                    else:
+                        tap(h, "PLUS", 240, 0)
+                    kb_armed = True
+                    acted = True
+                    log(wd, f"keyboard in post_diff a {elapsed:.0f}s")
             elif phase == "loading":
                 if cls in ("loading", "loading_wii"):
                     cur = read_stats_key(wd)
