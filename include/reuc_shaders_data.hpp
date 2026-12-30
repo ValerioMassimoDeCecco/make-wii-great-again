@@ -8483,7 +8483,8 @@ float2 imageSize_0(uint id_0)
         {
 
 #line 239
-            images_0[int(5)].GetDimensions(w_0, h_0);
+)UC_SPEC_HLSL"
+        R"UC_SPEC_HLSL(            images_0[int(5)].GetDimensions(w_0, h_0);
 
 #line 239
             break;
@@ -9582,7 +9583,8 @@ float3 combineColor_0(float3 a_1, float3 b_0, float3 c_3, float3 d_0, uint env_1
             }
 
 #line 213
-            result_4 = d_0 + result_4;
+)UC_SPEC_HLSL"
+        R"UC_SPEC_HLSL(            result_4 = d_0 + result_4;
 
 #line 205
         }
@@ -10066,8 +10068,7 @@ float4 evaluateTev_0(float2  uv_3[int(8)], float4 color_2, float4 color1_0)
     }
     else
     {
-)UC_SPEC_HLSL"
-        R"UC_SPEC_HLSL(
+
 #line 401
     }
 
@@ -10564,7 +10565,8 @@ float4 shadeFragment_0(Output_0 input_0)
 
 #line 324
         }
-        if((((drawState_0.channels_0[int(1)]) | (drawState_0.channels_0[int(3)])) & 2U) != 0U)
+)UC_SPEC_HLSL"
+        R"UC_SPEC_HLSL(        if((((drawState_0.channels_0[int(1)]) | (drawState_0.channels_0[int(3)])) & 2U) != 0U)
         {
 
 #line 325

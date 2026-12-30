@@ -40,7 +40,8 @@ EXPECTED = {
     "kSmokeLogicDx12FragHex": "744c4e350744d2d4405e7133202bcab26ded22faeb85e862cf73ccf5ea35d83f",
     "kSmokeSpecHlsl": "e84548e0743fce20c3c48b4d19ea93c41865263747f058169ecb5490e73254e1",
 }
-MAX_CHUNK = 40000
+# MSVC C2026: un singolo literal string non puo' superare 16380 byte.
+MAX_CHUNK = 16000
 # name: (extra defines, entry, stage, target, profile, output name)
 TARGETS = {
     "kSmokeDx12FragHex": (["-DUC_DIRECTX", "-DUBER"], "fragmentMain", "fragment", "dxil", "sm_6_0", "smoke.dx12.frag.cso"),

@@ -46,6 +46,8 @@ message(STATUS "WiiRecomp build commit: ${WII_BUILD_COMMIT}")
 add_compile_definitions(WII_BUILD_COMMIT=${WII_BUILD_COMMIT})
 
 if(WIN32)
+    # Le macro min/max di windows.h rompono std::min/std::max in tutti i target MSVC.
+    add_compile_definitions(NOMINMAX)
     if(MINGW)
         # Static runtime so the built .exe files do not need MinGW DLLs on the user machine.
         add_link_options(-static -static-libgcc -static-libstdc++)
