@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
   <a href="https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest"><img src="https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux x64"></a>
+  <a href="https://fluxer.gg/sdpwEuee"><img src="https://img.shields.io/badge/Community-Fluxer-5865F2?style=for-the-badge" alt="Community Fluxer"></a>
 </p>
 
 <p align="center">
