@@ -1,284 +1,288 @@
 <p align="center">
-  <a href="https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
-  <a href="https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest"><img src="https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux x64"></a>
-  <a href="https://fluxer.gg/sdpwEuee"><img src="https://img.shields.io/badge/Community-Fluxer-5865F2?style=for-the-badge" alt="Community Fluxer"></a>
+  <img src="assets/logo.jpeg" alt="WiiRecomp" width="420">
 </p>
 
 <h1 align="center">WiiRecomp</h1>
 
-## Indice
+<p align="center">
+  <a href="https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
+  <a href="https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest"><img src="https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux x64"></a>
+</p>
 
-- [Cos'è e destinatari](#cosè-e-destinatari)
-- [Funzionalità e uso](#funzionalità-e-uso)
-- [Stack e architettura](#stack-e-architettura)
-  - [Limiti noti e compatibilità](#limiti-noti-e-compatibilità)
-- [Struttura del repository](#struttura-del-repository)
-- [Prerequisiti](#prerequisiti)
-- [Installazione](#installazione)
+<p align="center">
+  <strong>English</strong> | <a href="README.it.md">Italiano</a>
+</p>
+
+## Table of contents
+
+- [What it is and who it is for](#what-it-is-and-who-it-is-for)
+- [Features and usage](#features-and-usage)
+- [Stack and architecture](#stack-and-architecture)
+  - [Known limits and compatibility](#known-limits-and-compatibility)
+- [Repository structure](#repository-structure)
+- [Prerequisites](#prerequisites)
+- [Installation](#installation)
   - [Windows](#windows)
   - [Linux](#linux)
-  - [Dal sorgente](#dal-sorgente)
-- [Configurazione](#configurazione)
+  - [From source](#from-source)
+- [Configuration](#configuration)
   - [config.ini](#configini)
-  - [Variabili d'ambiente](#variabili-dambiente)
-- [Database, migrazioni e servizi esterni](#database-migrazioni-e-servizi-esterni)
-- [Sviluppo, build e deploy](#sviluppo-build-e-deploy)
-  - [Opzioni CMake](#opzioni-cmake)
-  - [Target di build](#target-di-build)
-  - [Build manuale di un gioco](#build-manuale-di-un-gioco)
-  - [Pacchetti e release](#pacchetti-e-release)
+  - [Environment variables](#environment-variables)
+- [Database, migrations and external services](#database-migrations-and-external-services)
+- [Development, build and deploy](#development-build-and-deploy)
+  - [CMake options](#cmake-options)
+  - [Build targets](#build-targets)
+  - [Manual game build](#manual-game-build)
+  - [Packages and releases](#packages-and-releases)
   - [CI](#ci)
-- [Comandi e uso](#comandi-e-uso)
-  - [CLI wiirecomp](#cli-wiirecomp)
+- [Commands and usage](#commands-and-usage)
+  - [wiirecomp CLI](#wiirecomp-cli)
   - [WiiRecomp Studio](#wiirecomp-studio)
-  - [Eseguibile del gioco](#eseguibile-del-gioco)
+  - [Game executable](#game-executable)
   - [Input](#input)
-- [Test e linting](#test-e-linting)
-- [Problemi comuni](#problemi-comuni)
-- [Contribuzione e licenza](#contribuzione-e-licenza)
-- [Community](#community)
+- [Tests and linting](#tests-and-linting)
+- [Common issues](#common-issues)
+- [Contributing and license](#contributing-and-license)
 
-## Cos'è e destinatari
+## What it is and who it is for
 
-WiiRecomp è un ricompilatore statico *ahead-of-time* (AOT) e un runtime nativo per giochi
-Nintendo Wii (CPU PowerPC 750CL "Broadway"). Il codice macchina del gioco viene tradotto in C++,
-compilato con la toolchain di sistema in un eseguibile nativo (Windows o Linux) ed eseguito
-ricreando in software (HLE) i sottosistemi della console: grafica GX, audio AX, IOS/Starlet,
-input, memoria e salvataggi su filesystem host.
+WiiRecomp is a static *ahead-of-time* (AOT) recompiler and native runtime for Nintendo Wii
+games (PowerPC 750CL "Broadway" CPU). The game's machine code is translated into C++, compiled
+with the system toolchain into a native executable (Windows or Linux) and executed by
+reimplementing the console's subsystems in software (HLE): GX graphics, AX audio,
+IOS/Starlet, input, memory and saves on the host filesystem.
 
-- Non è un emulatore generico: non esiste traduzione dinamica (JIT). Le funzioni ricompilate
-  girano in codice nativo; un interprete integrato copre i salti indiretti non registrati nella
-  dispatch table AOT.
-- È destinato a sviluppatori e utenti tecnici che vogliono ricompilare giochi Wii su Windows
-  x64 o Linux x86-64, e a chi vuole contribuire al progetto.
-- La compatibilità è sperimentale e limitata (vedi [Limiti noti e compatibilità](#limiti-noti-e-compatibilità)).
-- WiiRecomp Studio è la GUI che automatizza selezione del file, ricompilazione e compilazione;
-  i pacchetti di Studio **non includono** CMake né un compilatore C++, necessari per compilare i
-  giochi.
+- It is not a generic emulator: there is no dynamic translation (JIT). Recompiled functions
+  run as native code; a built-in interpreter covers indirect jumps not registered in the AOT
+  dispatch table.
+- It is aimed at developers and technical users who want to recompile Wii games on Windows
+  x64 or Linux x86-64, and at anyone who wants to contribute to the project.
+- Compatibility is experimental and limited (see [Known limits and compatibility](#known-limits-and-compatibility)).
+- WiiRecomp Studio is the GUI that automates file selection, recompilation and compilation;
+  Studio packages **do not include** CMake or a C++ compiler, which are required to compile
+  games.
 
-## Funzionalità e uso
+## Features and usage
 
-- **Ricompilazione statica AOT** — input `.dol`, `.wbfs`, `.iso`, `.rvz` oppure unità ottiche
-  (Windows `X:` o `\\.\X:`, Linux `/dev/sr0..7`, `/dev/cdrom`, `/dev/dvd`). Da WBFS/ISO/RVZ viene
-  decrittata la partizione DATA (AES-128-CBC); la partizione update non viene montata. RVZ è
-  supportato solo con compressione `None`. Uso:
-  `wiirecomp <file> [output.cpp] [--symbols <map>] [--split N|auto]` (dettagli in
-  [CLI wiirecomp](#cli-wiirecomp)) oppure `Ricompila in EXE` / `Ricompila nativo Linux` in Studio.
-- **WiiRecomp Studio** — GUI Windows (Win32) e Linux (Qt 6): selezione file, drag&drop, avvio con
-  un percorso come primo argomento, rilevamento disco ottico, log filtrabile e costruzione
-  dell'eseguibile nativo nel workspace. Vedi [WiiRecomp Studio](#wiirecomp-studio).
-- **Runtime nativo** — Windows: finestra Win32, presenter D3D12, backend GX D3D12 predefinito con
-  fallback CPU, audio XAudio2, input XInput/DualSense HID. Linux: video/audio/input SDL2 e
-  rasterizzatore GX CPU. Vedi [Eseguibile del gioco](#eseguibile-del-gioco).
-- **Input** — tastiera, mouse, controller e script deterministico `WII_INPUT_SCRIPT`; mapping
-  completo in [Input](#input).
-- **Configurazione** — `config.ini` e variabili d'ambiente; dettagli in
-  [Configurazione](#configurazione).
-- **Diagnostica** — `native_runtime.log`, screenshot BMP, dump del frame presentato/XFB, dump
-  degli shader GX D3D12, uscita automatica dopo N frame o N millisecondi; tabella in
-  [Variabili d'ambiente](#variabili-dambiente).
-- **Aggiornamenti** — `Controlla aggiornamenti` interroga GitHub Releases: su Windows scarica e
-  avvia l'installer verificando dimensione e SHA-256; su Linux propone di aprire la pagina della
-  release. Vedi [Database, migrazioni e servizi esterni](#database-migrazioni-e-servizi-esterni).
-- **Build e distribuzione** — CMake, CI GitHub Actions, installer Windows Inno Setup e AppImage
-  Linux; dettagli in [Sviluppo, build e deploy](#sviluppo-build-e-deploy).
+- **Static AOT recompilation** — input `.dol`, `.wbfs`, `.iso`, `.rvz` or optical drives
+  (Windows `X:` or `\\.\X:`, Linux `/dev/sr0..7`, `/dev/cdrom`, `/dev/dvd`). WBFS/ISO/RVZ
+  images have their DATA partition decrypted (AES-128-CBC); the update partition is not
+  mounted. RVZ is supported only with `None` compression. Usage:
+  `wiirecomp <file> [output.cpp] [--symbols <map>] [--split N|auto]` (details in
+  [wiirecomp CLI](#wiirecomp-cli)) or `Ricompila in EXE` / `Ricompila nativo Linux` in Studio.
+- **WiiRecomp Studio** — Windows (Win32) and Linux (Qt 6) GUI: file selection, drag & drop,
+  launch with a path as first argument, optical drive detection, filterable log and native
+  executable build in the workspace. See [WiiRecomp Studio](#wiirecomp-studio).
+- **Native runtime** — Windows: Win32 window, D3D12 presenter, D3D12 GX backend by default with
+  CPU fallback, XAudio2 audio, XInput/DualSense HID input. Linux: SDL2 video/audio/input and
+  CPU GX rasterizer. See [Game executable](#game-executable).
+- **Input** — keyboard, mouse, controllers and the deterministic `WII_INPUT_SCRIPT` script;
+  full mapping in [Input](#input).
+- **Configuration** — `config.ini` and environment variables; details in
+  [Configuration](#configuration).
+- **Diagnostics** — `native_runtime.log`, BMP screenshots, presented frame/XFB dumps, GX D3D12
+  shader dumps, automatic exit after N frames or N milliseconds; table in
+  [Environment variables](#environment-variables).
+- **Updates** — `Controlla aggiornamenti` queries GitHub Releases: on Windows it downloads and
+  runs the installer after verifying size and SHA-256; on Linux it offers to open the release
+  page. See [Database, migrations and external services](#database-migrations-and-external-services).
+- **Build and distribution** — CMake, GitHub Actions CI, Windows Inno Setup installer and Linux
+  AppImage; details in [Development, build and deploy](#development-build-and-deploy).
 
-## Stack e architettura
+## Stack and architecture
 
-| Ambito | Tecnologie |
+| Area | Technologies |
 | :--- | :--- |
-| Linguaggio e build | C++20, CMake ≥ 3.20 |
-| Ricompilatore (`wiirecomp`) | Lifter PowerPC 750CL → C++ (`include/ppc_lifter.hpp`), lettori DOL/WBFS/ISO/RVZ, import simboli |
+| Language and build | C++20, CMake ≥ 3.20 |
+| Recompiler (`wiirecomp`) | PowerPC 750CL → C++ lifter (`include/ppc_lifter.hpp`), DOL/WBFS/ISO/RVZ readers, symbol import |
 | Runtime | Header-only `include/wii_runtime.hpp` + `src/runtime/native_main.cpp` (Windows) / `native_main_linux.cpp` (Linux) |
-| Grafica Windows | Win32, Direct3D 12 (`gx_d3d12_*.hpp`, `native_renderer_d3d12.hpp`); fallback software (`gx_fifo.hpp`) |
-| Grafica Linux | SDL2 (`native_renderer_sdl.hpp`) + rasterizzatore GX CPU (`gx_fifo.hpp`); nessun backend Vulkan implementato |
-| Audio | HLE dei comandi AX (`audio_xaudio2.hpp` / `audio_sdl.hpp`), uscita 48 kHz |
-| Input | `input_manager.hpp` (Windows: XInput 0–3, DualSense HID, tastiera/mouse), `input_sdl.hpp` (Linux: SDL2 GameController 0–3, tastiera/mouse) |
-| Sistema, dischi e asset | IOS/Starlet HLE (`ios_ipc.hpp`), AES-128-CBC (bcrypt su Windows, OpenSSL su Linux), NAND su host, loader REL/RSO, parser U8/TPL/BRRES/BRLYT |
-| GUI | Win32 nativo (`src/gui/main_gui.cpp`), Qt 6 Widgets/Network (`src/gui/main_gui_qt.cpp`) |
-| Distribuzione | Inno Setup 6 (Windows), AppImage tipo 2 + `install.sh` (Linux) |
+| Windows graphics | Win32, Direct3D 12 (`gx_d3d12_*.hpp`, `native_renderer_d3d12.hpp`); software fallback (`gx_fifo.hpp`) |
+| Linux graphics | SDL2 (`native_renderer_sdl.hpp`) + CPU GX rasterizer (`gx_fifo.hpp`); no Vulkan backend implemented |
+| Audio | HLE of AX commands (`audio_xaudio2.hpp` / `audio_sdl.hpp`), 48 kHz output |
+| Input | `input_manager.hpp` (Windows: XInput 0–3, DualSense HID, keyboard/mouse), `input_sdl.hpp` (Linux: SDL2 GameController 0–3, keyboard/mouse) |
+| System, discs and assets | IOS/Starlet HLE (`ios_ipc.hpp`), AES-128-CBC (bcrypt on Windows, OpenSSL on Linux), host NAND, REL/RSO loaders, U8/TPL/BRRES/BRLYT parsers |
+| GUI | Native Win32 (`src/gui/main_gui.cpp`), Qt 6 Widgets/Network (`src/gui/main_gui_qt.cpp`) |
+| Distribution | Inno Setup 6 (Windows), type 2 AppImage + `install.sh` (Linux) |
 
-### Flusso di esecuzione
+### Execution flow
 
-1. **Ricompilazione** — `wiirecomp` carica il DOL o l'immagine disco, individua il DOL principale e
-   traduce le funzioni PowerPC in C++. Ogni file generato inizia con un marcatore:
-   `Wii Universal AOT Recompiler (file principale)`, `(file parte)` oppure
-   `(header condiviso)`. `CMakeLists.txt` cerca i `.cpp` con questi marcatori nella propria
-   directory e crea il target `Game_Native`; il nome dell'eseguibile è lo stem del file
-   principale.
-2. **Avvio** — `StartRecompiledGame` (emesso nel codice generato) carica il gioco, inizializza la
-   dispatch table AOT e avvia il runtime. Le funzioni ricompilate girano in nativo; i salti
-   indiretti verso indirizzi non registrati passano all'interprete di fallback.
-3. **Memoria** — MEM1 in un buffer host da 128 MB (24 MB fisici), MEM2 da 64 MB; accessi guest
-   big-endian con byteswap; MMIO su `0xCC`/`0xCD`.
+1. **Recompilation** — `wiirecomp` loads the DOL or disc image, locates the main DOL and
+   translates the PowerPC functions into C++. Every generated file starts with a marker:
+   `Wii Universal AOT Recompiler (file principale)`, `(file parte)` or
+   `(header condiviso)`. `CMakeLists.txt` looks for `.cpp` files with these markers in its own
+   directory and creates the `Game_Native` target; the executable name is the stem of the main
+   file.
+2. **Startup** — `StartRecompiledGame` (emitted in the generated code) loads the game,
+   initializes the AOT dispatch table and starts the runtime. Recompiled functions run as
+   native code; indirect jumps to unregistered addresses go to the fallback interpreter.
+3. **Memory** — MEM1 in a 128 MB host buffer (24 MB physical), MEM2 64 MB; big-endian guest
+   accesses with byteswap; MMIO on `0xCC`/`0xCD`.
 4. **HLE**:
-   - GX: FIFO comandi → CP/XF/lighting → rasterizzazione/TEV/EFB su D3D12 (Windows, se
-     disponibile) o su rasterizzatore CPU; il presenter converte l'XFB YUYV in RGBA.
-   - Audio: comandi AX interpretati in HLE e inviati a XAudio2 (Windows) o SDL2 (Linux) a 48 kHz.
-   - IOS/Starlet: IPC in `ios_ipc.hpp`; salvataggi e dati nella cartella host `nand/`.
-   - Input: tastiera/mouse/controller → stato Wiimote esteso (nunchuk/classic/none) e GameCube
-     PAD virtuali (registri SI, slot 0–3).
+   - GX: command FIFO → CP/XF/lighting → rasterization/TEV/EFB on D3D12 (Windows, if
+     available) or on the CPU rasterizer; the presenter converts XFB YUYV to RGBA.
+   - Audio: AX commands interpreted in HLE and sent to XAudio2 (Windows) or SDL2 (Linux) at
+     48 kHz.
+   - IOS/Starlet: IPC in `ios_ipc.hpp`; saves and data in the host `nand/` folder.
+   - Input: keyboard/mouse/controller → extended Wiimote state (nunchuk/classic/none) and
+     virtual GameCube PADs (SI registers, slots 0–3).
 
 ```mermaid
 flowchart TD
-    IN["Input: DOL / WBFS / ISO / RVZ / disco"] --> CLI["wiirecomp (CLI AOT)"]
+    IN["Input: DOL / WBFS / ISO / RVZ / disc"] --> CLI["wiirecomp (AOT CLI)"]
     WS["WiiRecomp Studio (Win32 / Qt 6)"] --> CLI
-    CLI --> GEN["Sorgenti C++ generati<br/>stem.cpp / stem_N.cpp / stem_shared.hpp"]
+    CLI --> GEN["Generated C++ sources<br/>stem.cpp / stem_N.cpp / stem_shared.hpp"]
     GEN --> BUILD["CMake target Game_Native"]
     WS --> BUILD
-    BUILD --> EXE["Eseguibile nativo<br/>stem.exe / stem"]
-    EXE --> RT["Runtime nativo (wii_runtime.hpp)"]
-    RT --> AOT["Dispatch table AOT"]
-    RT --> INT["Interprete fallback"]
-    AOT --> HLE["HLE sottosistemi Wii"]
+    BUILD --> EXE["Native executable<br/>stem.exe / stem"]
+    EXE --> RT["Native runtime (wii_runtime.hpp)"]
+    RT --> AOT["AOT dispatch table"]
+    RT --> INT["Fallback interpreter"]
+    AOT --> HLE["Wii subsystem HLE"]
     INT --> HLE
     HLE --> GX["GX: FIFO, CP/XF, TEV, EFB"]
     GX --> D3D["D3D12 (Windows)"]
-    GX --> CPU["Rasterizzatore CPU + SDL2 (Linux)"]
-    HLE --> AUD["Audio AX HLE → XAudio2 / SDL2"]
-    HLE --> IOS["IOS/Starlet HLE + NAND su host"]
-    HLE --> INP["Input: tastiera, mouse, controller"]
+    GX --> CPU["CPU rasterizer + SDL2 (Linux)"]
+    HLE --> AUD["AX audio HLE → XAudio2 / SDL2"]
+    HLE --> IOS["IOS/Starlet HLE + host NAND"]
+    HLE --> INP["Input: keyboard, mouse, controllers"]
     HLE --> MEM["MEM1 128 MB + MEM2 64 MB"]
 ```
 
-### Limiti noti e compatibilità
+### Known limits and compatibility
 
-`docs/COMPATIBILITY.md` dichiara giocabili, secondo la definizione interna (supera le schermate
-legali, arriva al gameplay e resta sopra 30 FPS sulla macchina di sviluppo):
+The reference development title is Need for Speed: Undercover (Europe) (Es, It) in RVZ format.
+Compatibility remains experimental: there is no official percentage and visual parity has not
+been measured. `docs/COMPATIBILITY.md` collects the declared title status and the data required
+for a report.
 
-- FIFA 15 Legacy Edition EUR (De, Es, It) — AOT 2026-12-07;
-- homebrew Choices (`aves145`, DOL v1.2-wii, libogc 3.1.0) — AOT 2026-12-15.
+Declared technical limits:
 
-La parità visiva non è misurata e non esiste una percentuale di compatibilità; lo stato di altri
-titoli non è dichiarato (`[DA VERIFICARE]`).
+- visual parity not achieved or measured; anisotropic filtering not implemented; mip selection
+  missing; `TCG scale` not decoded; `indUtcLod` not applied; EFB quantization only with dither;
+- AX audio verified only on synthetic tests; FPU/alignment exceptions partial; cache/locked
+  cache missing;
+- raw NAND and update partition not supported (saves use the host `nand/` folder);
+- real REL/RSO modules not exercised; real USB devices not connected;
+- no Vulkan backend on Linux: `docs/linux-vulkan-aurora-plan.md` is only a plan.
 
-Limiti tecnici dichiarati:
+To report a title, `docs/COMPATIBILITY.md` requires: DOL or disc name, a log with `[HOOKS]`,
+`[VI]`, `[PROF]`, `[CRASH]`, a screenshot and a full `[PROF]` line.
 
-- parità visiva non raggiunta né misurata; filtro anisotropico non implementato; selezione mip
-  assente; `TCG scale` non decodificato; `indUtcLod` non applicato; quantizzazione EFB solo con
-  dither;
-- audio AX verificato solo su test sintetici; eccezioni FPU/alignment parziali; cache/locked
-  cache mancante;
-- NAND grezza e partizione update non supportate (i salvataggi usano la cartella host `nand/`);
-- REL/RSO reali non esercitati; USB reali non collegati;
-- nessun backend Vulkan su Linux: `docs/linux-vulkan-aurora-plan.md` è solo un piano.
-
-Per segnalare un titolo, `docs/COMPATIBILITY.md` richiede: DOL o nome del disco, log con
-`[HOOKS]`, `[VI]`, `[PROF]`, `[CRASH]`, screenshot e riga `[PROF]` completa.
-
-## Struttura del repository
+## Repository structure
 
 ```text
 wiirecomp/
 ├─ src/
-│  ├─ recompiler/          # CLI wiirecomp: main.cpp (codegen), cli_main.cpp
+│  ├─ recompiler/          # wiirecomp CLI: main.cpp (codegen), cli_main.cpp
 │  ├─ runtime/             # native_main.cpp (Windows), native_main_linux.cpp (Linux)
-│  └─ gui/                 # Studio Windows (main_gui.cpp), Studio Linux Qt (main_gui_qt.cpp), versione e log
-├─ include/                # lifter, runtime header-only, GX D3D12/CPU, input, IOS, formati disco/asset
-├─ tests/                  # test C++ registrati con CTest
-├─ tools/                  # script Python diagnostici e generatori di DOL/REL di test
+│  └─ gui/                 # Windows Studio (main_gui.cpp), Linux Qt Studio (main_gui_qt.cpp), version and log
+├─ include/                # lifter, header-only runtime, GX D3D12/CPU, input, IOS, disc/asset formats
+├─ tests/                  # C++ tests registered with CTest
+├─ tools/                  # Python diagnostic scripts and test DOL/REL generators
 ├─ installer/
-│  ├─ WiiRecompStudio.iss  # installer Windows Inno Setup
+│  ├─ WiiRecompStudio.iss  # Windows Inno Setup installer
 │  ├─ studio.ico
 │  └─ linux/               # install.sh, build-appimage.sh, AppRun, wii-recomp-studio.desktop
 ├─ assets/                 # logo.jpeg
-├─ docs/                   # COMPATIBILITY.md, EXECUTION_MODEL.md, piani e specifiche
+├─ docs/                   # COMPATIBILITY.md, EXECUTION_MODEL.md, plans and specs
 ├─ .github/
 │  ├─ workflows/           # windows-build.yml, tracking.yml
-│  └─ release-notes/       # note di release (es. v0.5.0.md)
+│  └─ release-notes/       # release notes (e.g. v0.5.0.md)
 ├─ CMakeLists.txt
-├─ config.ini              # configurazione runtime
-├─ anywii-tracking.json    # sorgente di TRACKING.md
-├─ TRACKING.md             # stato lavori, rigenerato dalla CI
+├─ config.ini              # runtime configuration
+├─ anywii-tracking.json    # source of TRACKING.md
+├─ TRACKING.md             # work status, regenerated by CI
 ├─ LICENSE                 # GPL-3.0
-└─ README.md
+├─ README.md               # documentation (English)
+└─ README.it.md            # documentation (Italian)
 ```
 
-I file prodotti localmente da Studio o dalla CLI (`build/`, `build-linux/`, `logs/`, `nand/`,
-`game_path.txt`, `<stem>.cpp`/`.hpp` nella root) sono esclusi da Git tramite `.gitignore`.
+Files produced locally by Studio or the CLI (`build/`, `build-linux/`, `logs/`, `nand/`,
+`game_path.txt`, `<stem>.cpp`/`.hpp` in the root) are excluded from Git via `.gitignore`.
 
-## Prerequisiti
+## Prerequisites
 
-| Requisito | Dettagli |
+| Requirement | Details |
 | :--- | :--- |
 | CMake | ≥ 3.20 |
-| Compilatore | C++20. Windows: Visual Studio 2022 x64 (MSVC) oppure MinGW-w64; Linux: GCC o Clang |
-| Windows x64 | SDK Windows con `d3d12`, `dxgi`, `d3dcompiler`, `xaudio2`, `xinput`, `bcrypt`, `winhttp`, `comctl32`, `comdlg32`, `dwmapi`, `shell32`, `hid`, `setupapi` (inclusi nel workload C++ di Visual Studio 2022). Versioni di Windows testate: `[DA VERIFICARE]` (usare Windows 10 o 11 x64). |
-| Linux x86-64 | Debian/Ubuntu: `cmake g++ pkg-config qt6-base-dev libsdl2-dev libssl-dev` (`xvfb` solo per esecuzione headless/CI). CMake richiede OpenSSL, PkgConfig, SDL2 e Threads; Qt 6 Widgets/Network serve solo per costruire Studio. Versioni minime di Qt 6, SDL2 e GCC/Clang: `[DA VERIFICARE]` (nessun minimo fissato in CMake; la CI usa i pacchetti di `ubuntu-latest`). |
-| Python 3 | Opzionale. Serve per generare i DOL/REL sintetici dei test `rel_loader` e `codegen_split`. |
-| Inno Setup 6 | Solo per creare l'installer Windows (`ISCC.exe`); la CI usa la 6.7.1. |
-| Strumenti per compilare i giochi | CMake ≥ 3.20 e compilatore C++20 nel `PATH`, più le dipendenze runtime (Windows: SDK MSVC/MinGW; Linux: OpenSSL, pkg-config, SDL2, Threads). Non sono inclusi nei pacchetti WiiRecomp Studio. |
-| GPU | Windows: Direct3D 12 Feature Level 11_0 consigliata; in caso di indisponibilità il runtime ripiega su CPU/WARP. Linux: nessuna GPU richiesta (rasterizzatore CPU). |
+| Compiler | C++20. Windows: Visual Studio 2022 x64 (MSVC) or MinGW-w64; Linux: GCC or Clang |
+| Windows x64 | Windows SDK with `d3d12`, `dxgi`, `d3dcompiler`, `xaudio2`, `xinput`, `bcrypt`, `winhttp`, `comctl32`, `comdlg32`, `dwmapi`, `shell32`, `hid`, `setupapi` (included in the Visual Studio 2022 C++ workload). Tested Windows versions: `[DA VERIFICARE]` (use Windows 10 or 11 x64). |
+| Linux x86-64 | Debian/Ubuntu: `cmake g++ pkg-config qt6-base-dev libsdl2-dev libssl-dev` (`xvfb` only for headless/CI runs). CMake requires OpenSSL, PkgConfig, SDL2 and Threads; Qt 6 Widgets/Network is only needed to build Studio. Minimum Qt 6, SDL2 and GCC/Clang versions: `[DA VERIFICARE]` (no minimum set in CMake; CI uses the `ubuntu-latest` packages). |
+| Python 3 | Optional. Used to generate the synthetic DOL/REL files for the `rel_loader` and `codegen_split` tests. |
+| Inno Setup 6 | Only to create the Windows installer (`ISCC.exe`); CI uses 6.7.1. |
+| Game build tools | CMake ≥ 3.20 and a C++20 compiler in `PATH`, plus the runtime dependencies (Windows: MSVC/MinGW SDK; Linux: OpenSSL, pkg-config, SDL2, Threads). Not included in WiiRecomp Studio packages. |
+| GPU | Windows: Direct3D 12 Feature Level 11_0 recommended; if unavailable the runtime falls back to CPU/WARP. Linux: no GPU required (CPU rasterizer). |
 
-## Installazione
+## Installation
 
 ### Windows
 
-1. Scarica `WiiRecomp_Studio_Setup.exe` da
+1. Download `WiiRecomp_Studio_Setup.exe` from
    [Releases](https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest).
-2. Esegui l'installer. È per-utente (`PrivilegesRequired=lowest`), x64, installa in
-   `%LOCALAPPDATA%\Programs\WiiRecomp Studio`; lingue italiano/inglese; crea il collegamento nel
-   menu Start (preselezionato) e sul desktop (opzionale). Rimuove eventuali `WiiRecompLauncher.exe`
-   e il relativo collegamento delle versioni precedenti. La disinstallazione usa `unins000.exe`
-   nella cartella di installazione.
-3. Installazione silenziosa:
+2. Run the installer. It is per-user (`PrivilegesRequired=lowest`), x64, installs into
+   `%LOCALAPPDATA%\Programs\WiiRecomp Studio`; Italian/English languages; creates the Start menu
+   shortcut (pre-selected) and desktop shortcut (optional). It removes any previous
+   `WiiRecompLauncher.exe` and its shortcut. Uninstall uses `unins000.exe` in the installation
+   folder.
+3. Silent install:
    ```powershell
-   .\WiiRecomp_Studio_Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\percorso\WiiRecomp Studio"
+   .\WiiRecomp_Studio_Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\path\WiiRecomp Studio"
    ```
-   L'updater usa `WiiRecomp_Studio_Setup.exe /SILENT /NORESTART /RESTARTSTUDIO=1 /LOG`.
-4. Per compilare giochi installa Visual Studio 2022 con workload C++ e CMake nel `PATH` (in
-   alternativa MinGW-w64 + CMake/Ninja). I generatori provati da Studio sono, in ordine: Ninja,
-   MinGW Makefiles, generatore predefinito.
-5. Al primo avvio Studio estrae il runtime incorporato nel workspace
-   `%LOCALAPPDATA%\WiiRecomp\versions\<versione>-<commit>`; se la cartella non è scrivibile usa
-   `WiiRecomp_Workspace` accanto all'eseguibile. Ogni versione/commit ha un workspace separato
-   con file `.studio-ready`.
-6. Avvia Studio, seleziona il gioco con `Sfoglia file` (o drag&drop), premi `Ricompila in EXE`,
-   poi `Avvia gioco`.
+   The updater runs `WiiRecomp_Studio_Setup.exe /SILENT /NORESTART /RESTARTSTUDIO=1 /LOG`.
+4. To compile games, install Visual Studio 2022 with the C++ workload and CMake in `PATH`
+   (alternatively MinGW-w64 + CMake/Ninja). The generators tried by Studio are, in order:
+   Ninja, MinGW Makefiles, default generator.
+5. On first launch Studio extracts the embedded runtime into the
+   `%LOCALAPPDATA%\WiiRecomp\versions\<version>-<commit>` workspace; if that folder is not
+   writable it uses `WiiRecomp_Workspace` next to the executable. Each version/commit has a
+   separate workspace with a `.studio-ready` file.
+6. Start Studio, select the game with `Sfoglia file` (or drag & drop), press `Ricompila in EXE`,
+   then `Avvia gioco`.
 
 ### Linux
 
-**Opzione A — AppImage dalla release**
+**Option A — AppImage from the release**
 
 ```bash
 chmod +x WiiRecomp_Studio-x86_64.AppImage
 ./WiiRecomp_Studio-x86_64.AppImage
 ```
 
-Se FUSE non è disponibile (container, CI), estrai ed esegui con:
+If FUSE is unavailable (containers, CI), extract and run with:
 
 ```bash
 ./WiiRecomp_Studio-x86_64.AppImage --appimage-extract-and-run
 ```
 
-Distribuzioni Linux testate: `[DA VERIFICARE]` (la CI usa `ubuntu-latest`).
+Tested Linux distributions: `[DA VERIFICARE]` (CI uses `ubuntu-latest`).
 
-**Opzione B — `install.sh` per-utente (dal repository)**
+**Option B — per-user `install.sh` (from the repository)**
 
 ```bash
 bash installer/linux/install.sh --appimage ./WiiRecomp_Studio-x86_64.AppImage
-# oppure da build locale:
+# or from a local build:
 bash installer/linux/install.sh --binary build-linux/Release/WiiRecomp_Studio
 ```
 
-- Prefisso predefinito: `${HOME:-/tmp}/.local`; opzioni: `--prefix DIR`, `--no-desktop`,
+- Default prefix: `${HOME:-/tmp}/.local`; options: `--prefix DIR`, `--no-desktop`,
   `--uninstall [--prefix DIR]`.
-- Copia in `$PREFIX/bin/WiiRecomp_Studio`, crea `$PREFIX/share/applications/wii-recomp-studio.desktop`
-  e le icone in `$PREFIX/share/icons/hicolor/...` (derivate da `assets/logo.jpeg`).
-- Senza `--appimage`/`--binary` cerca `build/appimage/WiiRecomp_Studio-x86_64.AppImage`, poi
-  `build-linux/Release/WiiRecomp_Studio`.
+- Copies to `$PREFIX/bin/WiiRecomp_Studio`, creates
+  `$PREFIX/share/applications/wii-recomp-studio.desktop` and icons in
+  `$PREFIX/share/icons/hicolor/...` (derived from `assets/logo.jpeg`).
+- Without `--appimage`/`--binary` it looks for `build/appimage/WiiRecomp_Studio-x86_64.AppImage`,
+  then `build-linux/Release/WiiRecomp_Studio`.
 
-Per compilare giochi su Linux (non serve Qt 6; serve solo per costruire Studio):
+To compile games on Linux (Qt 6 is not needed; it is only needed to build Studio):
 
 ```bash
 sudo apt-get install cmake g++ pkg-config libsdl2-dev libssl-dev
 ```
 
-Workspace di Studio Linux: `$XDG_DATA_HOME/WiiRecomp/versions/<versione>-<commit>`, altrimenti
-`~/.local/share/WiiRecomp/versions/<versione>-<commit>`, con fallback `WiiRecomp_Workspace`
-accanto all'eseguibile.
+Linux Studio workspace: `$XDG_DATA_HOME/WiiRecomp/versions/<version>-<commit>`, otherwise
+`~/.local/share/WiiRecomp/versions/<version>-<commit>`, with `WiiRecomp_Workspace` as fallback
+next to the executable.
 
-### Dal sorgente
+### From source
 
 **Windows — MSVC (Visual Studio 2022 x64)**
 
@@ -298,8 +302,8 @@ cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DWII_BUILD_
 cmake --build build --parallel
 ```
 
-Con MinGW `Game_Native` viene linkato con `-static -static-libgcc -static-libstdc++`; con generatori
-non MSVC gli eseguibili vanno in `<build>/Release`.
+With MinGW `Game_Native` is linked with `-static -static-libgcc -static-libstdc++`; with
+non-MSVC generators executables go to `<build>/Release`.
 
 **Linux**
 
@@ -310,178 +314,177 @@ cmake --build build-linux --parallel
 ctest --test-dir build-linux --output-on-failure
 ```
 
-Output in `build-linux/Release/`. Su Linux il `CMakeLists.txt` della root richiede Qt 6 anche per
-configurare; per compilare solo i giochi senza Qt 6 usare il workspace generato da Studio, il cui
-`CMakeLists.txt` richiede soltanto OpenSSL, PkgConfig, SDL2 e Threads.
+Output in `build-linux/Release/`. On Linux the root `CMakeLists.txt` requires Qt 6 even to
+configure; to build only games without Qt 6 use the workspace generated by Studio, whose
+`CMakeLists.txt` only requires OpenSSL, PkgConfig, SDL2 and Threads.
 
-## Configurazione
+## Configuration
 
 ### config.ini
 
-Il runtime cerca `config.ini` (passato come `config.ini` a `LoadFromFile`) in quest'ordine:
-`config.ini`, `../config.ini`, `../../config.ini`; su Windows aggiunge il percorso storico
-hardcoded `C:/Users/Valerio/Desktop/wiirecomp/config.ini`. Se non trova il file usa i default e
-scrive `[CONFIG] Nessun config.ini trovato: uso i valori di default`.
+The runtime looks for `config.ini` (passed as `config.ini` to `LoadFromFile`) in this order:
+`config.ini`, `../config.ini`, `../../config.ini`; on Windows it also appends the hardcoded
+legacy path `C:/Users/Valerio/Desktop/wiirecomp/config.ini`. If the file is not found it uses
+the defaults and prints `[CONFIG] Nessun config.ini trovato: uso i valori di default`.
 
-Formato: righe `key=value`; righe vuote e commenti `#`/`;` ignorati; i booleani accettano `1` o
-`true`; le chiavi sconosciute vengono ignorate.
+Format: `key=value` lines; empty lines and `#`/`;` comments are ignored; booleans accept `1` or
+`true`; unknown keys are ignored.
 
-| Chiave | Default | Valori / effetto |
+| Key | Default | Values / effect |
 | :--- | :--- | :--- |
-| `width` | `1920` | Larghezza finestra |
-| `height` | `1080` | Altezza finestra |
-| `fullscreen` | `0` | `1`/`true` = schermo intero |
+| `width` | `1920` | Window width |
+| `height` | `1080` | Window height |
+| `fullscreen` | `0` | `1`/`true` = fullscreen |
 | `vsync` | `1` | `1`/`true` = VSync |
-| `aspectRatio` | `0` | `0` = Auto dai registri VI; `-1` = ForceWide (16:9 deformato); `-2` = Stretch; `>0` = aspect assoluto |
-| `deinterlace` | `weave` | `weave` o `bob`; override `WII_DEINTERLACE` |
-| `gx_filter` | `hw` | `hw` segue i bit TexMode0; `fast`/`nearest`/`point`/`off` = point sampling livello 0 (maiuscole/spazi ignorati); override `WII_GX_FILTER`, poi `WII_TEX_FILTER` |
-| `gx_backend` | `d3d12` | Solo Windows: `d3d12`/`dx12`/`hw`/`gpu`/`on`/`true`/`1` = D3D12, qualsiasi altro valore = CPU. Su Linux il backend è sempre CPU e la chiave non è usata. Override `WII_GX_BACKEND` |
-| `targetFps` | `60` | FPS target del pacing |
-| `masterVolume` | `1.0` | Volume master |
-| `extension` | `nunchuk` | `none`, `nunchuk` o `classic` (minuscolo). Non è presente nel `config.ini` versionato, ma `SaveToFile` la scrive |
+| `aspectRatio` | `0` | `0` = Auto from VI registers; `-1` = ForceWide (stretched 16:9); `-2` = Stretch; `>0` = absolute aspect |
+| `deinterlace` | `weave` | `weave` or `bob`; overridden by `WII_DEINTERLACE` |
+| `gx_filter` | `hw` | `hw` follows TexMode0 bits; `fast`/`nearest`/`point`/`off` = level 0 point sampling (case/spaces ignored); overridden by `WII_GX_FILTER`, then `WII_TEX_FILTER` |
+| `gx_backend` | `d3d12` | Windows only: `d3d12`/`dx12`/`hw`/`gpu`/`on`/`true`/`1` = D3D12, any other value = CPU. On Linux the backend is always CPU and the key is unused. Overridden by `WII_GX_BACKEND` |
+| `targetFps` | `60` | Target pacing FPS |
+| `masterVolume` | `1.0` | Master volume |
+| `extension` | `nunchuk` | `none`, `nunchuk` or `classic` (lowercase). It is not present in the versioned `config.ini`, but `SaveToFile` writes it |
 
-Note:
+Notes:
 
-- `irSensitivity`, `stickDeadzone`, `nandDirectory`, `dataDirectory` esistono come campi con
-  default nella struct di configurazione, ma il parser **non** li legge: eventuali righe con
-  queste chiavi vengono ignorate.
-- Il `config.ini` versionato imposta `gx_backend=d3d12`, che ha effetto solo su Windows.
+- `irSensitivity`, `stickDeadzone`, `nandDirectory`, `dataDirectory` exist as fields with
+  defaults in the configuration struct, but the parser does **not** read them: any lines with
+  these keys are ignored.
+- The versioned `config.ini` sets `gx_backend=d3d12`, which only takes effect on Windows.
 
-### Variabili d'ambiente
+### Environment variables
 
-Nessuna variabile è obbligatoria per giocare; la colonna *Obbligatoria* indica quando servono.
-Valori di esempio fittizi.
+No variable is mandatory to play; the *Mandatory* column states when they are needed. Example
+values are fictional.
 
-**Runtime (Windows e Linux)**
+**Runtime (Windows and Linux)**
 
-| Nome | Scopo | Obbligatoria | Default | Esempio |
+| Name | Purpose | Mandatory | Default | Example |
 | :--- | :--- | :--- | :--- | :--- |
-| `WII_GAME_PATH` | Percorso del gioco se non passato come primo argomento | No | vuoto (poi `game_path.txt` / `boot.dol`) | `C:\giochi\game.dol` |
-| `WII_REL_MODULE` | Nome del modulo REL da caricare dal disco all'avvio (letto nel codice generato) | No | vuoto | `example.rel` |
-| `WII_DEINTERLACE` | Modalità deinterlace: `weave` o `bob` | No | valore di `config.ini` (`weave`) | `bob` |
-| `WII_GX_FILTER` / `WII_TEX_FILTER` | Filtro texture; `WII_GX_FILTER` ha precedenza. `fast`/`nearest`/`point`/`off` = point sampling livello 0, altro = `hw` | No | valore di `gx_filter` (`hw`) | `fast` |
-| `WII_SSAA` | Supersampling interno GX, intero limitato a 1..2 | No | `1` | `2` |
-| `WII_PRESENT_FILTER` | Filtro del presenter: `sharp`; `linear`/`bilinear`/`smooth`/`off` = lineare | No | `sharp` | `linear` |
-| `WII_FIELDS` | `separate`/`fields`/`half`/`1` = presenta il solo campo corrente; altri valori = frame intero | No | frame intero | `separate` |
-| `WII_DUMP_FRAME` | Frame XFB `N` (valori > 0) per il dump; con `WII_PRESENT_DUMP` salva una volta il primo frame presentato con seq ≥ N | No | nessuno | `600` |
-| `WII_PRESENT_DUMP` | Path BMP del frame presentato; da solo salva periodicamente (throttle 500 ms) | No | nessuno | `frames\present.bmp` |
-| `WII_XFB_DUMP` | Salva XFB YUYV grezzo + `.txt` con le dimensioni al frame `WII_DUMP_FRAME`; ignorato su Windows con D3D12 | No | nessuno | `xfb.bin` |
-| `WII_QUIT_AFTER` | Esce dopo `N` frame XFB presentati | No | nessun limite | `600` |
-| `WII_EXIT_MS` | Esce dopo `N` millisecondi dall'avvio | No | nessun limite | `15000` |
-| `WII_SCREENSHOT_PATH` | Path BMP aggiuntivo: su Windows riscritto ogni 5 s e all'uscita; su Linux solo all'uscita | No | nessuno | `C:\temp\shot.bmp` |
-| `WII_INPUT_SCRIPT` | File di maschere esadecimali per input deterministico (vedi [Input](#input)) | No | nessuno | `input_script.txt` |
+| `WII_GAME_PATH` | Game path when not passed as first argument | No | empty (then `game_path.txt` / `boot.dol`) | `C:\games\game.dol` |
+| `WII_REL_MODULE` | Name of the REL module to load from disc at startup (read in generated code) | No | empty | `example.rel` |
+| `WII_DEINTERLACE` | Deinterlace mode: `weave` or `bob` | No | `config.ini` value (`weave`) | `bob` |
+| `WII_GX_FILTER` / `WII_TEX_FILTER` | Texture filter; `WII_GX_FILTER` takes precedence. `fast`/`nearest`/`point`/`off` = level 0 point sampling, anything else = `hw` | No | `gx_filter` value (`hw`) | `fast` |
+| `WII_SSAA` | Internal GX supersampling, integer clamped to 1..2 | No | `1` | `2` |
+| `WII_PRESENT_FILTER` | Presenter filter: `sharp`; `linear`/`bilinear`/`smooth`/`off` = linear | No | `sharp` | `linear` |
+| `WII_FIELDS` | `separate`/`fields`/`half`/`1` = present only the current field; any other value = full frame | No | full frame | `separate` |
+| `WII_DUMP_FRAME` | XFB frame `N` (values > 0) for dumping; with `WII_PRESENT_DUMP` saves once the first presented frame with seq ≥ N | No | none | `600` |
+| `WII_PRESENT_DUMP` | BMP path for the presented frame; on its own saves periodically (500 ms throttle) | No | none | `frames\present.bmp` |
+| `WII_XFB_DUMP` | Saves raw YUYV XFB + `.txt` with dimensions at frame `WII_DUMP_FRAME`; ignored on Windows with D3D12 | No | none | `xfb.bin` |
+| `WII_QUIT_AFTER` | Exits after `N` presented XFB frames | No | no limit | `600` |
+| `WII_EXIT_MS` | Exits `N` milliseconds after startup | No | no limit | `15000` |
+| `WII_SCREENSHOT_PATH` | Extra BMP path: on Windows rewritten every 5 s and on exit; on Linux only on exit | No | none | `C:\temp\shot.bmp` |
+| `WII_INPUT_SCRIPT` | Hex mask file for deterministic input (see [Input](#input)) | No | none | `input_script.txt` |
 
-**Solo Windows**
+**Windows only**
 
-| Nome | Scopo | Obbligatoria | Default | Esempio |
+| Name | Purpose | Mandatory | Default | Example |
 | :--- | :--- | :--- | :--- | :--- |
-| `WII_GX_BACKEND` | Backend GX: `d3d12`/`dx12`/`hw`/`gpu`/`on`/`true`/`1` = D3D12, altro = CPU; ha precedenza su `gx_backend` | No | `d3d12` (da `config.ini`) | `cpu` |
-| `WII_RENDER_SCALE` | Scala di rendering D3D12 (double, limitata a 0.5–6.0) | No | `1.0` | `1.5` |
-| `WII_SCREENSHOT_DIR` | Directory degli screenshot BMP periodici: `frame_%03llu.bmp` (D3D12) o `cpu_%03llu.bmp` (CPU) | No | nessuna | `C:\temp\shots` |
-| `WII_GX_DUMP_SHADER_DIR` | Salva ogni nuovo PSO GX D3D12 in `<dir>\gx_pso_<N>.hlsl` prima di `D3DCompile` | No | nessuna | `C:\temp\shaders` |
-| `UC_DX_SPEC_SYNC` | Se presente (qualsiasi valore), attiva la modalità diagnostica di sincronizzazione speculare del TEV D3D12 | No | non impostata | `1` |
+| `WII_GX_BACKEND` | GX backend: `d3d12`/`dx12`/`hw`/`gpu`/`on`/`true`/`1` = D3D12, anything else = CPU; takes precedence over `gx_backend` | No | `d3d12` (from `config.ini`) | `cpu` |
+| `WII_RENDER_SCALE` | D3D12 render scale (double, clamped to 0.5–6.0) | No | `1.0` | `1.5` |
+| `WII_SCREENSHOT_DIR` | Directory for periodic BMP screenshots: `frame_%03llu.bmp` (D3D12) or `cpu_%03llu.bmp` (CPU) | No | none | `C:\temp\shots` |
+| `WII_GX_DUMP_SHADER_DIR` | Saves every new GX D3D12 PSO to `<dir>\gx_pso_<N>.hlsl` before `D3DCompile` | No | none | `C:\temp\shaders` |
+| `UC_DX_SPEC_SYNC` | If present (any value), enables the diagnostic TEV D3D12 speculative sync mode | No | unset | `1` |
 
-**Build, Studio, installer e CI**
+**Build, Studio, installer and CI**
 
-| Nome | Scopo | Obbligatoria | Default | Esempio |
+| Name | Purpose | Mandatory | Default | Example |
 | :--- | :--- | :--- | :--- | :--- |
-| `WII_STUDIO_VERSION` | Versione letta da Inno Setup (`ISCC.exe`) | Sì, per creare l'installer Windows | nessuno | `0.5.0` |
-| `WII_STUDIO_EXE` | Path di `WiiRecomp_Studio.exe` per Inno Setup | Sì, per creare l'installer Windows | nessuno | `build\Release\WiiRecomp_Studio.exe` |
-| `WII_APPIMAGE_CACHE` | Cache per linuxdeploy, type2-runtime e appimagetool | No | `build/appimage-cache` | `/tmp/appimage-cache` |
-| `QT_PLUGINS_DIR` | Directory plugin Qt 6 usata da `build-appimage.sh` per trovare `platforms/libqxcb.so` | No | ricerca via `qmake6` e `/usr/lib*/**/qt6/plugins` | `/usr/lib/x86_64-linux-gnu/qt6/plugins` |
-| `GITHUB_SHA` | Commit incorporato nei binari se Git non è disponibile; verificato dalla CI | No | `git rev-parse HEAD`, altrimenti `unknown` | `4d7f4ba` |
-| `GITHUB_REF_TYPE`, `GITHUB_REF_NAME` | Usate dalla CI per verificare che il tag sia `v<kStudioVersion>` | No | fornite da GitHub Actions | `tag`, `v0.5.0` |
-| `GH_TOKEN`, `GH_REPO`, `TAG` | Usate dal job `release-assets` per creare/aggiornare la release e caricare gli asset | Sì nel job `release-assets` | fornite dal workflow | `v0.5.0` |
-| `LOCALAPPDATA` | Base dell'installazione per-utente e del workspace Studio Windows | No | fornita da Windows | `C:\Users\utente\AppData\Local` |
-| `USERPROFILE`, `PATH` | `USERPROFILE` aggiunge i percorsi Scoop di MinGW a `PATH`; `PATH` serve a trovare CMake e compilatore | No | fornite da Windows | `C:\Users\utente` |
-| `XDG_DATA_HOME`, `HOME` | Base del workspace Studio Linux e del prefisso predefinito di `install.sh` (`$HOME/.local`) | No | `$HOME/.local/share`, `$HOME` | `/home/utente/.local/share` |
+| `WII_STUDIO_VERSION` | Version read by Inno Setup (`ISCC.exe`) | Yes, to create the Windows installer | none | `0.5.0` |
+| `WII_STUDIO_EXE` | Path to `WiiRecomp_Studio.exe` for Inno Setup | Yes, to create the Windows installer | none | `build\Release\WiiRecomp_Studio.exe` |
+| `WII_APPIMAGE_CACHE` | Cache for linuxdeploy, type2-runtime and appimagetool | No | `build/appimage-cache` | `/tmp/appimage-cache` |
+| `QT_PLUGINS_DIR` | Qt 6 plugin directory used by `build-appimage.sh` to find `platforms/libqxcb.so` | No | search via `qmake6` and `/usr/lib*/**/qt6/plugins` | `/usr/lib/x86_64-linux-gnu/qt6/plugins` |
+| `GITHUB_SHA` | Commit embedded in binaries when Git is unavailable; verified by CI | No | `git rev-parse HEAD`, otherwise `unknown` | `4d7f4ba` |
+| `GITHUB_REF_TYPE`, `GITHUB_REF_NAME` | Used by CI to verify the tag is `v<kStudioVersion>` | No | provided by GitHub Actions | `tag`, `v0.5.0` |
+| `GH_TOKEN`, `GH_REPO`, `TAG` | Used by the `release-assets` job to create/update the release and upload assets | Yes in the `release-assets` job | provided by the workflow | `v0.5.0` |
+| `LOCALAPPDATA` | Base for per-user installation and the Windows Studio workspace | No | provided by Windows | `C:\Users\user\AppData\Local` |
+| `USERPROFILE`, `PATH` | `USERPROFILE` adds Scoop MinGW paths to `PATH`; `PATH` is used to find CMake and the compiler | No | provided by Windows | `C:\Users\user` |
+| `XDG_DATA_HOME`, `HOME` | Base for the Linux Studio workspace and `install.sh` default prefix (`$HOME/.local`) | No | `$HOME/.local/share`, `$HOME` | `/home/user/.local/share` |
 
-## Database, migrazioni e servizi esterni
+## Database, migrations and external services
 
-- **Database e migrazioni**: nessuno. Il progetto non usa database, ORM, migrazioni, Docker né
-  backend applicativi.
-- **Dati locali**:
-  - `config.ini` — configurazione runtime;
-  - `game_path.txt` — percorso del gioco selezionato, scritto da Studio in root e `build/Release`
-    e usato dal runtime; ignorato da Git;
-  - `nand/` — salvataggi e dati NAND mappati su cartella host nella working directory (non è
-    un'immagine NAND raw);
-  - `native_runtime.log` — log del runtime, troncato a ogni avvio nella working directory;
-  - `native_screenshot.bmp` — screenshot finale (e periodico ogni 5 s su Windows);
-  - `logs/compilazione-<timestamp>-<pid>.log` — log build di Studio Windows;
-  - workspace di Studio — runtime estratto + `CMakeLists.txt` + `.studio-ready` (commit);
-  - `TRACKING.md` — stato lavori generato da `anywii-tracking.json` con
+- **Database and migrations**: none. The project uses no database, ORM, migrations, Docker or
+  application backend.
+- **Local data**:
+  - `config.ini` — runtime configuration;
+  - `game_path.txt` — selected game path, written by Studio in the root and `build/Release`
+    and used by the runtime; ignored by Git;
+  - `nand/` — saves and NAND data mapped to a host folder in the working directory (it is not
+    a raw NAND image);
+  - `native_runtime.log` — runtime log, truncated on every start in the working directory;
+  - `native_screenshot.bmp` — final screenshot (and periodic every 5 s on Windows);
+  - `logs/compilazione-<timestamp>-<pid>.log` — Windows Studio build log;
+  - Studio workspace — extracted runtime + `CMakeLists.txt` + `.studio-ready` (commit);
+  - `TRACKING.md` — work status generated from `anywii-tracking.json` with
     `python3 tools/tracking_to_md.py`.
-- **Servizi esterni**:
+- **External services**:
   - **GitHub Releases API** `https://api.github.com/repos/ValerioMassimoDeCecco/wiirecomp/releases/latest`
-    — usata dal pulsante `Controlla aggiornamenti` (richiede rete). Su Windows il controllo
-    (WinHTTP, timeout 5 s per fase) confronta la versione con `kStudioVersion` ed esige l'asset
-    `WiiRecomp_Studio_Setup.exe` con `size` e `digest` SHA-256; se c'è una versione nuova il
-    download parte subito, viene verificato (dimensione e SHA-256) e l'installer parte con
-    `/SILENT /NORESTART /RESTARTSTUDIO=1 /LOG`. Su Linux (Qt Network, timeout 8000 ms) viene
-    mostrata una richiesta per aprire la pagina della release, senza download automatico.
-  - **GitHub download** — `installer/linux/build-appimage.sh` scarica linuxdeploy
-    `1-alpha-20251107-1`, type2-runtime `20251108` e appimagetool `1.9.1`, verificati con SHA-256
-    e salvati nella cache.
-  - **GitHub Actions** — build, test e pubblicazione degli asset di release (vedi [CI](#ci)).
-  - **Fluxer** — collegamento alla community esterno al codice.
-- Non sono presenti telemetria, analytics, account o credenziali applicative. I token usati in CI
-  (`GH_TOKEN`) sono forniti da GitHub Actions: non inserire valori reali in file versionati.
+    — used by the `Controlla aggiornamenti` button (requires network). On Windows the check
+    (WinHTTP, 5 s timeout per phase) compares the version with `kStudioVersion` and requires the
+    `WiiRecomp_Studio_Setup.exe` asset with `size` and SHA-256 `digest`; if a new version exists
+    the download starts immediately, is verified (size and SHA-256) and the installer runs with
+    `/SILENT /NORESTART /RESTARTSTUDIO=1 /LOG`. On Linux (Qt Network, 8000 ms timeout) a prompt
+    offers to open the release page, with no automatic download.
+  - **GitHub download** — `installer/linux/build-appimage.sh` downloads linuxdeploy
+    `1-alpha-20251107-1`, type2-runtime `20251108` and appimagetool `1.9.1`, verified with
+    SHA-256 and stored in the cache.
+  - **GitHub Actions** — builds, tests and release asset publishing (see [CI](#ci)).
+- There is no telemetry, analytics, account or application credential. CI tokens (`GH_TOKEN`)
+  are provided by GitHub Actions: do not put real values in versioned files.
 
-## Sviluppo, build e deploy
+## Development, build and deploy
 
-### Opzioni CMake
+### CMake options
 
-| Opzione | Default | Effetto |
+| Option | Default | Effect |
 | :--- | :--- | :--- |
-| `WII_BUILD_TESTS` | `ON` | Abilita `enable_testing()`, i target di test e `WiiRecomp_Tests` |
-| `WII_VERBOSE_BUILD_LOG` | `OFF` | Diagnostica verbosa: MSVC `/showIncludes` e `/VERBOSE`; GCC/Clang `-v -ftime-report` e linker `--verbose` |
+| `WII_BUILD_TESTS` | `ON` | Enables `enable_testing()`, test targets and `WiiRecomp_Tests` |
+| `WII_VERBOSE_BUILD_LOG` | `OFF` | Verbose diagnostics: MSVC `/showIncludes` and `/VERBOSE`; GCC/Clang `-v -ftime-report` and linker `--verbose` |
 
-`WII_BUILD_COMMIT` è calcolata da CMake (non è un'opzione utente): usa `git rev-parse HEAD` se Git
-è disponibile, altrimenti `GITHUB_SHA`, altrimenti `unknown`. Il commit è incorporato in
-`wiirecomp`, `WiiRecomp_Studio` e `Game_Native` e la CI verifica che i binari di release
-contengano `GITHUB_SHA`.
+`WII_BUILD_COMMIT` is computed by CMake (not a user option): it uses `git rev-parse HEAD` if Git
+is available, otherwise `GITHUB_SHA`, otherwise `unknown`. The commit is embedded in
+`wiirecomp`, `WiiRecomp_Studio` and `Game_Native`, and CI verifies that release binaries contain
+`GITHUB_SHA`.
 
-### Target di build
+### Build targets
 
-| Target | Tipo | Note |
+| Target | Type | Notes |
 | :--- | :--- | :--- |
-| `wiirecomp` | Eseguibile | CLI AOT (`src/recompiler/main.cpp`, `cli_main.cpp`); collega `bcrypt` su Windows, `OpenSSL::Crypto` e `Threads::Threads` su Linux |
-| `WiiNativeRuntime` | Libreria `INTERFACE` | Include `include/` e dipendenze runtime (`bcrypt` su Windows; crypto, SDL2, Threads su Linux) |
-| `Game_Native` | Eseguibile | Creato solo se in root esiste un `.cpp` con marcatore `Wii Universal AOT Recompiler (file principale)` o `(file parte)`; `OUTPUT_NAME` = stem del file principale; su Windows usa `native_main.cpp`, su Linux `native_main_linux.cpp` |
-| `WiiRecomp_Studio` | Eseguibile | GUI: Windows Win32 con updater WinHTTP e CRT statico MSVC; Linux Qt 6 Widgets/Network |
-| `WiiRecomp_Tests` | Target custom | Compila tutti i test di regressione e `rel_runtime_compile_check`; su Windows aggiunge i test D3D12 |
-| `rel_runtime_compile_check` | Libreria `OBJECT` | Verifica di sola compilazione della compatibilità tra `rel_runtime.hpp` e `wii_runtime.hpp` |
+| `wiirecomp` | Executable | AOT CLI (`src/recompiler/main.cpp`, `cli_main.cpp`); links `bcrypt` on Windows, `OpenSSL::Crypto` and `Threads::Threads` on Linux |
+| `WiiNativeRuntime` | `INTERFACE` library | Adds `include/` and runtime dependencies (`bcrypt` on Windows; crypto, SDL2, Threads on Linux) |
+| `Game_Native` | Executable | Created only if the root contains a `.cpp` with the `Wii Universal AOT Recompiler (file principale)` or `(file parte)` marker; `OUTPUT_NAME` = main file stem; uses `native_main.cpp` on Windows, `native_main_linux.cpp` on Linux |
+| `WiiRecomp_Studio` | Executable | GUI: Windows Win32 with WinHTTP updater and static MSVC CRT; Linux Qt 6 Widgets/Network |
+| `WiiRecomp_Tests` | Custom target | Builds all regression tests and `rel_runtime_compile_check`; on Windows adds the D3D12 tests |
+| `rel_runtime_compile_check` | `OBJECT` library | Compile-only check of compatibility between `rel_runtime.hpp` and `wii_runtime.hpp` |
 
-Con generatori non MSVC gli output finiscono in `<build>/Release`.
+With non-MSVC generators outputs go to `<build>/Release`.
 
-### Build manuale di un gioco
+### Manual game build
 
-Il `CMakeLists.txt` della root cerca i file generati nella root del repository: esegui `wiirecomp`
-dalla root (o indica come output un percorso nella root) prima di compilare `Game_Native`.
+The root `CMakeLists.txt` looks for generated files in the repository root: run `wiirecomp` from
+the root (or point the output to a path in the root) before building `Game_Native`.
 
 ```powershell
-# Windows (build MSVC già configurata)
-.\build\Release\wiirecomp.exe "C:\giochi\game.dol"
+# Windows (MSVC build already configured)
+.\build\Release\wiirecomp.exe "C:\games\game.dol"
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --target Game_Native
-# eseguibile: build\Release\game.exe
+# executable: build\Release\game.exe
 ```
 
 ```bash
-# Linux (build già configurata)
-./build-linux/Release/wiirecomp "/home/utente/giochi/game.dol"
+# Linux (build already configured)
+./build-linux/Release/wiirecomp "/home/user/games/game.dol"
 cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release
 cmake --build build-linux --parallel --target Game_Native
-# eseguibile: build-linux/Release/game
+# executable: build-linux/Release/game
 ```
 
-La build manuale dalla root su Linux richiede Qt 6 in configure; in assenza di Qt 6, ricompila i
-giochi dal workspace di Studio.
+A manual build from the root on Linux requires Qt 6 at configure time; without Qt 6, recompile
+games from the Studio workspace.
 
-### Pacchetti e release
+### Packages and releases
 
-**Installer Windows (Inno Setup)**
+**Windows installer (Inno Setup)**
 
 ```powershell
 $version = "0.5.0"
@@ -493,10 +496,10 @@ $env:WII_STUDIO_EXE = $studio
 # output: build\installer\WiiRecomp_Studio_Setup.exe
 ```
 
-`installer/WiiRecompStudio.iss` richiede `WII_STUDIO_VERSION` e `WII_STUDIO_EXE`; `AppId` è
+`installer/WiiRecompStudio.iss` requires `WII_STUDIO_VERSION` and `WII_STUDIO_EXE`; `AppId` is
 `WiiRecomp.Studio`.
 
-**AppImage Linux**
+**Linux AppImage**
 
 ```bash
 bash installer/linux/build-appimage.sh \
@@ -504,228 +507,228 @@ bash installer/linux/build-appimage.sh \
   build/appimage/WiiRecomp_Studio-x86_64.AppImage
 ```
 
-Lo script richiede un ELF x86-64 e il plugin Qt 6 `platforms/libqxcb.so` (cerca
-`QT_PLUGINS_DIR`, poi `qmake6 -query QT_INSTALL_PLUGINS`, poi `/usr/lib*/**/qt6/plugins`),
-scarica gli strumenti fissati con SHA-256 e crea un AppImage tipo 2 con `AppRun` che esegue
+The script requires an x86-64 ELF and the Qt 6 plugin `platforms/libqxcb.so` (it searches
+`QT_PLUGINS_DIR`, then `qmake6 -query QT_INSTALL_PLUGINS`, then `/usr/lib*/**/qt6/plugins`),
+downloads the tools pinned with SHA-256 and creates a type 2 AppImage with an `AppRun` that runs
 `$HERE/usr/bin/WiiRecomp_Studio "$@"`.
 
-**Procedura di release**
+**Release procedure**
 
-1. Aggiorna `kStudioVersion` in `src/gui/studio_version.hpp` (attuale `0.5.0`).
-2. Aggiungi facoltativamente `.github/release-notes/<tag>.md` (es. `.github/release-notes/v0.5.0.md`).
-3. Crea il tag annotato `v<kStudioVersion>` sul commit e pusha commit e tag.
-4. La CI rifiuta tag diversi da `v<kStudioVersion>`, verifica che i binari contengano il commit e
-   pubblica la release.
+1. Update `kStudioVersion` in `src/gui/studio_version.hpp` (currently `0.5.0`).
+2. Optionally add `.github/release-notes/<tag>.md` (e.g. `.github/release-notes/v0.5.0.md`).
+3. Create the annotated tag `v<kStudioVersion>` on the commit and push commit and tag.
+4. CI rejects tags other than `v<kStudioVersion>`, verifies that the binaries contain the
+   commit and publishes the release.
 
 ### CI
 
-`.github/workflows/windows-build.yml` scatta su push di tutti i branch e tag `v*`, su pull request
-e su `workflow_dispatch`; espone i job:
+`.github/workflows/windows-build.yml` runs on pushes to any branch and `v*` tags, on pull
+requests and on `workflow_dispatch`; it defines these jobs:
 
-| Job | Runner | Attività |
+| Job | Runner | Activity |
 | :--- | :--- | :--- |
-| `build` | `windows-latest` | Configura (test OFF, log verboso), compila `WiiRecomp_Studio`, verifica tag/commit, crea l'installer con Inno Setup 6.7.1, esegue smoke test di doppia installazione e disinstallazione; artifact `WiiRecomp-Studio-Setup-Windows` e `WiiRecomp-Studio-Windows-Exe` |
-| `appimage` | `ubuntu-latest` | Installa le dipendenze apt, configura `build-linux` con test ON, compila, esegue `ctest`, verifica che Studio sia un ELF contenente `GITHUB_SHA`, crea l'AppImage, smoke test con `xvfb-run ... --appimage-extract-and-run` e controllo di `.studio-ready`, test di `install.sh`; artifact `WiiRecomp-Studio-AppImage` |
-| `tests` | `windows-latest` | Configura `build-tests` con test ON, compila `WiiRecomp_Tests` ed esegue `ctest -C Release` |
-| `release-assets` | `windows-latest` | Solo per tag `v*`, dopo `build` e `appimage`: crea la release o aggiorna le note con `.github/release-notes/<tag>.md` (altrimenti `--generate-notes`) e carica con `--clobber` `WiiRecomp_Studio_Setup.exe` e `WiiRecomp_Studio-x86_64.AppImage` |
+| `build` | `windows-latest` | Configures (tests OFF, verbose log), builds `WiiRecomp_Studio`, verifies tag/commit, creates the installer with Inno Setup 6.7.1, runs a double-install and uninstall smoke test; artifacts `WiiRecomp-Studio-Setup-Windows` and `WiiRecomp-Studio-Windows-Exe` |
+| `appimage` | `ubuntu-latest` | Installs apt dependencies, configures `build-linux` with tests ON, builds, runs `ctest`, verifies that Studio is an ELF containing `GITHUB_SHA`, creates the AppImage, runs a smoke test with `xvfb-run ... --appimage-extract-and-run` and checks `.studio-ready`, tests `install.sh`; artifact `WiiRecomp-Studio-AppImage` |
+| `tests` | `windows-latest` | Configures `build-tests` with tests ON, builds `WiiRecomp_Tests` and runs `ctest -C Release` |
+| `release-assets` | `windows-latest` | `v*` tags only, after `build` and `appimage`: creates the release or updates notes from `.github/release-notes/<tag>.md` (otherwise `--generate-notes`) and uploads `WiiRecomp_Studio_Setup.exe` and `WiiRecomp_Studio-x86_64.AppImage` with `--clobber` |
 
-`.github/workflows/tracking.yml` su push in `main` rigenera `TRACKING.md` da
-`anywii-tracking.json` con `python3 tools/tracking_to_md.py` e lo committa (`[skip ci]`); sulle
-pull request verifica `git diff --exit-code -- TRACKING.md`.
+`.github/workflows/tracking.yml` on pushes to `main` regenerates `TRACKING.md` from
+`anywii-tracking.json` with `python3 tools/tracking_to_md.py` and commits it (`[skip ci]`); on
+pull requests it checks `git diff --exit-code -- TRACKING.md`.
 
-## Comandi e uso
+## Commands and usage
 
-WiiRecomp non espone API di rete né librerie pubbliche: le interfacce sono la CLI `wiirecomp`, la
-GUI WiiRecomp Studio, l'eseguibile di gioco generato e i target CMake.
+WiiRecomp exposes no network API and no public libraries: the interfaces are the `wiirecomp`
+CLI, the WiiRecomp Studio GUI, the generated game executable and the CMake targets.
 
-### CLI wiirecomp
+### wiirecomp CLI
 
 ```text
 wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_file>] [--split N|auto]
 ```
 
-| Argomento | Descrizione |
+| Argument | Description |
 | :--- | :--- |
-| `<file>` | `.dol`, `.wbfs`, `.iso`, `.rvz`, oppure device ottico (Windows `X:` / `\\.\X:`, Linux `/dev/sr0..7`, `/dev/cdrom`, `/dev/dvd`) |
-| `output.cpp` | Facoltativo; default `<stem(input)>.cpp` nella directory corrente. Lo stem preserva spazi, parentesi e virgole, sostituisce con `_` caratteri non validi, di controllo e `;`, rimuove punti/spazi finali e usa `game` se lo stem è vuoto o l'input è un device |
-| `--symbols <map_file>` | Mappa simboli opzionale (CodeWarrior, Ghidra, Dolphin) |
-| `--split N\|auto` (anche `--split=N\|auto`) | Numero di unità di traduzione; `auto` (default) calcola il minimo per non superare `1536 KiB` di C++ generato per TU. Se `N` è inferiore al minimo viene aumentato. Con split > 1 genera `<stem>.cpp`, `<stem>_1.cpp` … `<stem>_N-1.cpp` e `<stem>_shared.hpp` |
+| `<file>` | `.dol`, `.wbfs`, `.iso`, `.rvz`, or an optical device (Windows `X:` / `\\.\X:`, Linux `/dev/sr0..7`, `/dev/cdrom`, `/dev/dvd`) |
+| `output.cpp` | Optional; defaults to `<stem(input)>.cpp` in the current directory. The stem keeps spaces, parentheses and commas, replaces invalid, control and `;` characters with `_`, strips trailing dots/spaces and uses `game` if the stem is empty or the input is a device |
+| `--symbols <map_file>` | Optional symbol map (CodeWarrior, Ghidra, Dolphin) |
+| `--split N\|auto` (also `--split=N\|auto`) | Number of translation units; `auto` (default) computes the minimum needed to keep generated C++ below `1536 KiB` per TU. If `N` is below the minimum it is increased. With split > 1 it generates `<stem>.cpp`, `<stem>_1.cpp` … `<stem>_N-1.cpp` and `<stem>_shared.hpp` |
 
-- Nessun argomento: stampa l'usage ed esce con codice 1.
-- Input non caricabile: `Impossibile caricare il file DOL/WBFS/ISO/RVZ specificato.` ed exit code 1.
-- RVZ: solo compressione `None`; altrimenti `[RVZ] Compressione non-None non supportata`.
-- Prima di scrivere, la CLI rimuove dalla cartella di output i precedenti file generati
-  riconosciuti dal marcatore o dal pattern `<stem>_N.cpp`/`<stem>_shared.hpp`.
+- No arguments: prints usage and exits with code 1.
+- Unloadable input: `Impossibile caricare il file DOL/WBFS/ISO/RVZ specificato.` and exit code 1.
+- RVZ: `None` compression only; otherwise `[RVZ] Compressione non-None non supportata`.
+- Before writing, the CLI removes previous generated files from the output folder recognized by
+  the marker or by the `<stem>_N.cpp`/`<stem>_shared.hpp` pattern.
 
 ```powershell
 # Windows (MSVC)
-.\build\Release\wiirecomp.exe "C:\giochi\game.dol"
-.\build\Release\wiirecomp.exe "C:\giochi\game.rvz" game.cpp --split auto
-.\build\Release\wiirecomp.exe "C:\giochi\game.iso" --symbols symbols.map --split 4
+.\build\Release\wiirecomp.exe "C:\games\game.dol"
+.\build\Release\wiirecomp.exe "C:\games\game.rvz" game.cpp --split auto
+.\build\Release\wiirecomp.exe "C:\games\game.iso" --symbols symbols.map --split 4
 .\build\Release\wiirecomp.exe "\\.\D:"
 ```
 
 ```bash
 # Linux
-./build-linux/Release/wiirecomp "/home/utente/giochi/game.dol"
-./build-linux/Release/wiirecomp "/home/utente/giochi/game.rvz" game.cpp --split 4
+./build-linux/Release/wiirecomp "/home/user/games/game.dol"
+./build-linux/Release/wiirecomp "/home/user/games/game.rvz" game.cpp --split 4
 ./build-linux/Release/wiirecomp /dev/sr0
 ```
 
 ### WiiRecomp Studio
 
-**Avvio**
+**Launch**
 
 ```powershell
-# Windows (installazione per-utente predefinita)
+# Windows (default per-user installation)
 & "$env:LOCALAPPDATA\Programs\WiiRecomp Studio\WiiRecomp_Studio.exe"
-# con un file preselezionato
-& "$env:LOCALAPPDATA\Programs\WiiRecomp Studio\WiiRecomp_Studio.exe" "C:\giochi\game.rvz"
+# with a preselected file
+& "$env:LOCALAPPDATA\Programs\WiiRecomp Studio\WiiRecomp_Studio.exe" "C:\games\game.rvz"
 ```
 
 ```bash
-# Linux (installazione in ~/.local)
+# Linux (installed in ~/.local)
 ~/.local/bin/WiiRecomp_Studio
-~/.local/bin/WiiRecomp_Studio "/home/utente/giochi/game.rvz"
+~/.local/bin/WiiRecomp_Studio "/home/user/games/game.rvz"
 ```
 
-**Interfaccia**
+**Interface**
 
-- Windows: pulsanti `Sfoglia file`, `Ricompila in EXE`, `Avvia gioco`, `Controlla aggiornamenti`,
-  `Annulla`; filtro log `Info`/`Warning`/`Errori`; `Copia output` (`Ctrl+C`) e `Pulisci output`;
-  etichette file `.wbfs · .iso · .rvz · .dol`. Il log di build è scritto in
-  `logs/compilazione-<timestamp>-<pid>.log`; gli altri messaggi sono catturati nel pannello log.
-- Linux (Qt 6): pulsanti `Sfoglia file`, `Ricompila nativo Linux`, `Avvia gioco`,
-  `Controlla aggiornamenti`; stessi filtri `Info`/`Warning`/`Errori`, `Copia log` e
-  `Pulisci log`; il log di build resta solo nel pannello (nessun file su disco).
-- Entrambe accettano `.dol`, `.wbfs`, `.iso`, `.rvz`, device disco, drag&drop e un percorso come
-  primo argomento della riga di comando.
+- Windows: `Sfoglia file`, `Ricompila in EXE`, `Avvia gioco`, `Controlla aggiornamenti`,
+  `Annulla` buttons; `Info`/`Warning`/`Errori` log filter; `Copia output` (`Ctrl+C`) and
+  `Pulisci output`; file labels `.wbfs · .iso · .rvz · .dol`. The build log is written to
+  `logs/compilazione-<timestamp>-<pid>.log`; other messages are captured in the log panel.
+- Linux (Qt 6): `Sfoglia file`, `Ricompila nativo Linux`, `Avvia gioco`,
+  `Controlla aggiornamenti` buttons; same `Info`/`Warning`/`Errori` filters, `Copia log` and
+  `Pulisci log`; the build log stays in the panel only (no file on disk).
+- Both accept `.dol`, `.wbfs`, `.iso`, `.rvz`, optical devices, drag & drop and a path as the
+  first command-line argument.
 
-**Pipeline di ricompilazione**
+**Recompilation pipeline**
 
-1. Esegue `wiirecomp` in-process con `--split=<numero core fisici>`.
-2. Scrive `game_path.txt` in root e in `build/Release`; per input `.dol` copia il file in
-   `build/Release/boot.dol`, per le immagini disco lascia il percorso dell'immagine in
+1. Runs `wiirecomp` in-process with `--split=<physical core count>`.
+2. Writes `game_path.txt` in the root and in `build/Release`; for `.dol` inputs it copies the
+   file to `build/Release/boot.dol`, for disc images it leaves the image path in
    `game_path.txt`.
-3. Configura CMake: se `build/CMakeCache.txt` manca configura con
-   `-DCMAKE_BUILD_TYPE=Release -DWII_VERBOSE_BUILD_LOG=ON` (Windows prova in ordine i generatori
-   Ninja, MinGW Makefiles e predefinito; Linux usa il generatore predefinito); se la cache
-   esiste esegue comunque una riconfigurazione con `-DWII_VERBOSE_BUILD_LOG=ON` (su Windows con
-   `--trace-expand`). Poi compila il target `Game_Native`.
-4. L'eseguibile risultante è `build/Release/<stem>.exe` (Windows) o `build/Release/<stem>`
-   (Linux). `Avvia gioco` lo lancia con working directory uguale alla cartella dell'eseguibile.
+3. Configures CMake: if `build/CMakeCache.txt` is missing it configures with
+   `-DCMAKE_BUILD_TYPE=Release -DWII_VERBOSE_BUILD_LOG=ON` (Windows tries the Ninja, MinGW
+   Makefiles and default generators in order; Linux uses the default generator); if the cache
+   exists it still reconfigures with `-DWII_VERBOSE_BUILD_LOG=ON` (on Windows with
+   `--trace-expand`). Then it builds the `Game_Native` target.
+4. The resulting executable is `build/Release/<stem>.exe` (Windows) or `build/Release/<stem>`
+   (Linux). `Avvia gioco` launches it with the working directory set to the executable's
+   folder.
 
-Senza checkout del repository, Studio estrae runtime incorporato e `CMakeLists.txt` nel workspace
-descritto in [Installazione](#installazione).
+Without a repository checkout, Studio extracts the embedded runtime and `CMakeLists.txt` into
+the workspace described in [Installation](#installation).
 
-### Eseguibile del gioco
+### Game executable
 
 ```powershell
 # Windows
 .\build\Release\game.exe
-.\build\Release\game.exe "C:\giochi\game.rvz"
+.\build\Release\game.exe "C:\games\game.rvz"
 ```
 
 ```bash
 # Linux
 ./build-linux/Release/game
-./build-linux/Release/game "/home/utente/giochi/game.rvz"
+./build-linux/Release/game "/home/user/games/game.rvz"
 ```
 
-**Ricerca del gioco**: `argv[1]`, poi `WII_GAME_PATH`; se vuoto `LoadDol` prova `gamePath`,
-`game_path.txt`, `boot.dol`, `./boot.dol`, `../boot.dol`, `../../boot.dol` e, solo su Windows,
-il percorso storico hardcoded `C:/Users/Valerio/Desktop/wiirecomp/boot.dol`.
+**Game lookup**: `argv[1]`, then `WII_GAME_PATH`; if empty, `LoadDol` tries `gamePath`,
+`game_path.txt`, `boot.dol`, `./boot.dol`, `../boot.dol`, `../../boot.dol` and, on Windows only,
+the hardcoded legacy path `C:/Users/Valerio/Desktop/wiirecomp/boot.dol`.
 
-**Working directory**: `config.ini`, `game_path.txt`, `boot.dol`, `nand/`, `native_runtime.log` e
-`native_screenshot.bmp` sono relativi alla directory corrente. Studio avvia il gioco dalla
-cartella dell'eseguibile (`build/Release`).
+**Working directory**: `config.ini`, `game_path.txt`, `boot.dol`, `nand/`, `native_runtime.log`
+and `native_screenshot.bmp` are relative to the current directory. Studio launches the game from
+the executable's folder (`build/Release`).
 
-**Controlli e uscita**
+**Controls and exit**
 
-- `F9` = pulsante RESET (evento STM `/dev/stm/eventhook`); `F10` = chiusura del runtime.
-- La chiusura della finestra invia l'evento POWER a STM; se il gioco non termina entro 2000 ms il
-  runtime si chiude comunque.
-- `WII_QUIT_AFTER` e `WII_EXIT_MS` forzano l'uscita dopo N frame o N millisecondi.
-- `native_runtime.log` viene troncato a ogni avvio; `native_screenshot.bmp` è salvato ogni 5 s e
-  all'uscita su Windows, solo all'uscita su Linux (se esiste un frame/XFB).
-- Su Windows la finestra mostra LED e stato rumble del Wiimote nel titolo.
+- `F9` = RESET button (STM event `/dev/stm/eventhook`); `F10` = close the runtime.
+- Closing the window sends a POWER event to STM; if the game does not terminate within 2000 ms
+  the runtime closes anyway.
+- `WII_QUIT_AFTER` and `WII_EXIT_MS` force exit after N frames or N milliseconds.
+- `native_runtime.log` is truncated on every start; `native_screenshot.bmp` is saved every 5 s
+  and on exit on Windows, only on exit on Linux (if a frame/XFB exists).
+- On Windows the window shows the Wiimote LEDs and rumble state in the title bar.
 
 ### Input
 
-**Tastiera** (stesso mapping su Windows e Linux; su Linux richiede il focus della finestra):
+**Keyboard** (same mapping on Windows and Linux; on Linux it requires window focus):
 
-| Azione Wii | Tasti |
+| Wii action | Keys |
 | :--- | :--- |
-| A | `Invio`, `Spazio`, `K` |
+| A | `Enter`, `Space`, `K` |
 | B | `Backspace`, `RShift`, `L`, `B` |
 | 1 / X | `Q`, `U`, `1` |
 | 2 / Y | `E`, `I`, `2` |
 | Plus | `P`, `M`, `F1` |
 | Minus | `Tab` |
 | Home | `Esc`, `H` |
-| D-pad | Frecce |
-| Stick nunchuk | `W`/`A`/`S`/`D` |
-| Stick destro | Tastierino numerico `8`/`4`/`2`/`6` |
-| C / L | `LShift` o `C` |
-| Z / R | `Ctrl` o `Z` |
+| D-pad | Arrow keys |
+| Nunchuk stick | `W`/`A`/`S`/`D` |
+| Right stick | Numpad `8`/`4`/`2`/`6` |
+| C / L | `LShift` or `C` |
+| Z / R | `Ctrl` or `Z` |
 | ZL | `R` |
 | ZR | `F` |
-| Reset STM / chiusura | `F9` / `F10` |
+| STM reset / close | `F9` / `F10` |
 
-**Mouse** (slot 0): sinistro = A, destro = B, centrale = Plus, X1 = Z, X2 = C. Il movimento
-sposta il puntatore IR e genera gyro MotionPlus sintetico e shake; il click aggiorna anche lo
-stato IR.
+**Mouse** (slot 0): left = A, right = B, middle = Plus, X1 = Z, X2 = C. Movement moves the IR
+pointer and generates synthetic MotionPlus gyro and shake; clicking also updates the IR state.
 
-**Controller**
+**Controllers**
 
-- Windows: XInput slot 0–3 (slot 0 = Wiimote + nunchuk; A/B/X/Y, LB/RB, trigger, Start/Back,
-  D-pad, stick sinistro → nunchuk, stick destro → IR/gyro); DualSense via HID diretto con mapping
-  equivalente; feedback rumble/LED tramite XInput o HID.
-- Linux: SDL2 GameController 0–3 con mapping equivalente (A/B, X→1/X, Y→2/Y, Start/Back, LB/RB,
-  trigger, stick sinistro → nunchuk, stick destro → IR/gyro); rumble via SDL.
-- Il runtime espone anche i GameCube PAD virtuali (registri SI): slot 0 sempre connesso, slot
-  1–3 connessi se il rispettivo controller è presente; i pulsanti derivano dallo stesso stato
-  dello slot.
+- Windows: XInput slots 0–3 (slot 0 = Wiimote + nunchuk; A/B/X/Y, LB/RB, triggers, Start/Back,
+  D-pad, left stick → nunchuk, right stick → IR/gyro); DualSense via direct HID with equivalent
+  mapping; rumble/LED feedback through XInput or HID.
+- Linux: SDL2 GameController 0–3 with equivalent mapping (A/B, X→1/X, Y→2/Y, Start/Back, LB/RB,
+  triggers, left stick → nunchuk, right stick → IR/gyro); rumble via SDL.
+- The runtime also exposes virtual GameCube PADs (SI registers): slot 0 always connected, slots
+  1–3 connected if the respective controller is present; buttons derive from the same slot
+  state.
 
-**Script di input deterministico (`WII_INPUT_SCRIPT`)**
+**Deterministic input script (`WII_INPUT_SCRIPT`)**
 
-Formato: una maschera esadecimale per riga; il frame `N` (0-based, una riga per frame) usa la
-N-esima riga valida; righe vuote, righe che iniziano con `#` e righe non esadecimali vengono
-ignorate. Mentre lo script è attivo, tastiera e mouse sono ignorati per lo slot 0; esaurite le
-righe lo slot 0 resta neutro.
+Format: one hex mask per line; frame `N` (0-based, one line per frame) uses the N-th valid
+line; empty lines, lines starting with `#` and non-hex lines are ignored. While the script is
+active, keyboard and mouse are ignored for slot 0; once the lines are exhausted slot 0 stays
+neutral.
 
-| Bit | Pulsante | Bit | Pulsante |
+| Bit | Button | Bit | Button |
 | :--- | :--- | :--- | :--- |
-| 0 | A | 10 | D-pad destra |
+| 0 | A | 10 | D-pad right |
 | 1 | B | 11 | C |
 | 2 | 1 | 12 | Z |
 | 3 | 2 | 13 | ZL |
 | 4 | Plus | 14 | ZR |
 | 5 | Minus | 15 | X |
 | 6 | Home | 16 | Y |
-| 7 | D-pad su | 17 | L |
-| 8 | D-pad giù | 18 | R |
-| 9 | D-pad sinistra | | |
+| 7 | D-pad up | 17 | L |
+| 8 | D-pad down | 18 | R |
+| 9 | D-pad left | | |
 
 ```text
-# frame 0: neutro
+# frame 0: neutral
 00000000
 # frame 1: A (bit 0)
 00000001
-# frame 2 e 3: A + Plus (bit 0 + bit 4)
+# frame 2 and 3: A + Plus (bit 0 + bit 4)
 00000011
 00000011
 ```
 
-Differenza di timing: su Linux lo script avanza a ogni `Poll`; su Windows è agganciato a `xfbSeq`
-(una riga per frame XFB presentato).
+Timing difference: on Linux the script advances on every `Poll`; on Windows it is tied to
+`xfbSeq` (one line per presented XFB frame).
 
-## Test e linting
+## Tests and linting
 
-I test sono C++ e vengono registrati con CTest quando `WII_BUILD_TESTS=ON` (default).
+Tests are C++ and are registered with CTest when `WII_BUILD_TESTS=ON` (default).
 
 ```powershell
-# Windows: configura, compila e esegue
+# Windows: configure, build and run
 cmake -S . -B build-tests -A x64 -DWII_BUILD_TESTS=ON
 cmake --build build-tests --config Release --target WiiRecomp_Tests
 ctest --test-dir build-tests -C Release --output-on-failure
@@ -736,111 +739,104 @@ ctest --test-dir build-tests -C Release --output-on-failure
 cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DWII_BUILD_TESTS=ON
 cmake --build build-linux --parallel --target WiiRecomp_Tests
 ctest --test-dir build-linux --output-on-failure
-# singolo test:
+# single test:
 ctest --test-dir build-linux -R gx_runtime --output-on-failure
 ```
 
-| Test CTest | Ambito | Piattaforma |
+| CTest test | Scope | Platform |
 | :--- | :--- | :--- |
-| `build_log` | Log e filtro del log di build | Tutte |
-| `studio_version` | Parsing versione/tag/URL installer di Studio | Tutte |
-| `wiimote_feedback` | Feedback Wiimote (rumble/LED) | Tutte |
-| `asset_formats` | Parser asset U8/TPL/BRRES/BRLYT | Tutte |
-| `system_ios` | IOS/Starlet HLE | Tutte |
-| `input_script` | Parser dello script di input | Tutte |
-| `audio_ax` | HLE audio AX | Tutte |
-| `gx_visual` | GX: rasterizzazione e output visivo | Tutte |
-| `gx_runtime` | GX: runtime e stato | Tutte |
-| `libogc_resolver` | Risoluzione simboli libogc | Tutte |
-| `ppc_compat` | Compatibilità lifter/FPU PowerPC | Tutte |
-| `lifter_diagnostics` | Diagnostica del lifter | Tutte |
-| `disc_reader` | Lettura immagini disco (WBFS/ISO/RVZ) | Tutte |
-| `gx_d3d12`, `gx_d3d12_gpu`, `gx_d3d12_renderer` | Backend GX D3D12 (`gx_d3d12_renderer` salta con codice 77 se non disponibile) | Solo Windows |
-| `rel_loader` | Loader REL con REL sintetico generato da Python | Solo con Python 3 |
-| `codegen_split` | Codegen end-to-end (`--split 1`, `--split 2`, split automatico) | Solo con Python 3 |
+| `build_log` | Build log and log filter | All |
+| `studio_version` | Studio version/tag/installer URL parsing | All |
+| `wiimote_feedback` | Wiimote feedback (rumble/LED) | All |
+| `asset_formats` | U8/TPL/BRRES/BRLYT asset parsers | All |
+| `system_ios` | IOS/Starlet HLE | All |
+| `input_script` | Input script parser | All |
+| `audio_ax` | AX audio HLE | All |
+| `gx_visual` | GX: rasterization and visual output | All |
+| `gx_runtime` | GX: runtime and state | All |
+| `libogc_resolver` | libogc symbol resolution | All |
+| `ppc_compat` | PowerPC lifter/FPU compatibility | All |
+| `lifter_diagnostics` | Lifter diagnostics | All |
+| `disc_reader` | Disc image reading (WBFS/ISO/RVZ) | All |
+| `gx_d3d12`, `gx_d3d12_gpu`, `gx_d3d12_renderer` | GX D3D12 backend (`gx_d3d12_renderer` skips with code 77 if unavailable) | Windows only |
+| `rel_loader` | REL loader with synthetic REL generated by Python | With Python 3 only |
+| `codegen_split` | End-to-end codegen (`--split 1`, `--split 2`, automatic split) | With Python 3 only |
 
-- `rel_runtime_compile_check` è una libreria `OBJECT` di sola compilazione, non un test CTest.
-- `tests/test_rvz.cpp` esiste ma **non** è registrato in `CMakeLists.txt` e usa un percorso
-  hardcoded: non viene eseguito da CTest.
-- Non sono configurati linter o formatter, né job di lint in CI. Per la diagnostica della build
-  usare `-DWII_VERBOSE_BUILD_LOG=ON`; per lo stile, seguire il codice esistente.
+- `rel_runtime_compile_check` is a compile-only `OBJECT` library, not a CTest test.
+- `tests/test_rvz.cpp` exists but is **not** registered in `CMakeLists.txt` and uses a hardcoded
+  path: it is not run by CTest.
+- No linter or formatter is configured, and CI has no lint job. For build diagnostics use
+  `-DWII_VERBOSE_BUILD_LOG=ON`; for style, follow the existing code.
 
-## Problemi comuni
+## Common issues
 
-- **`Impossibile caricare il file DOL/WBFS/ISO/RVZ specificato.`** — file mancante, corrotto o
-  formato non supportato. Per RVZ verificare che la compressione sia `None` (log
-  `[RVZ] Compressione non-None non supportata`); WBFS/ISO/RVZ devono essere immagini disco Wii
-  con partizione DATA (la partizione update non è montata); il DOL non deve essere un `.exe` o un
-  DOL GameCube.
-- **Studio non trova CMake o il compilatore** — installare CMake ≥ 3.20 e una toolchain C++20 nel
-  `PATH`. Su Windows Studio cerca i generatori Ninja, MinGW Makefiles e quello predefinito e
-  aggiunge al `PATH` `%USERPROFILE%\scoop\apps\mingw\current\bin` e
-  `%USERPROFILE%\scoop\shims` se presenti. I pacchetti di Studio non includono CMake né
-  compilatore.
-- **Build del gioco fallita o `Game_Native` assente** — controllare il log (`logs/compilazione-*.log`
-  su Windows, pannello log su Linux). `Game_Native` esiste solo se nella root del progetto c'è un
-  `.cpp` con il marcatore in prima riga; rigenerare con Studio o `wiirecomp`. Il nome
-  dell'eseguibile deriva dallo stem del file di input.
-- **`config.ini` ignorato** — il runtime cerca solo `config.ini`, `../config.ini`,
-  `../../config.ini` (più il percorso legacy hardcoded su Windows); controllare i log
-  `[CONFIG] Provo path: ...` e `[CONFIG] File configurazione aperto: ...`. Le chiavi sconosciute
-  e `irSensitivity`/`stickDeadzone`/`nandDirectory`/`dataDirectory` non vengono lette.
-- **Aggiornamento Windows non disponibile** — servono rete verso `api.github.com` e `github.com`
-  e una release con l'asset `WiiRecomp_Studio_Setup.exe` che esponga `size` e `digest` SHA-256;
-  se i metadati mancano o il download/la verifica falliscono Studio mostra un errore. Su Linux
-  `Controlla aggiornamenti` apre solo la pagina della release.
-- **Problemi grafici o dump su Windows** — se D3D12 non si inizializza, il runtime ripiega su
-  CPU/WARP; per forzare il rasterizzatore software usare `gx_backend=cpu` o `WII_GX_BACKEND=cpu`.
-  `WII_XFB_DUMP` viene ignorato con D3D12 (`[d3d12] WII_XFB_DUMP non disponibile con renderer
-  D3D12: dump XFB grezzo ignorato`): usare il backend CPU o `WII_PRESENT_DUMP`. Su Linux il
-  backend è sempre CPU: `gx_backend`/`WII_GX_BACKEND` non hanno effetto e non esiste backend
-  Vulkan.
-- **Screenshot o dump mancanti** — `WII_DUMP_FRAME` da solo non salva alcun BMP: serve
-  `WII_PRESENT_DUMP`. `WII_PRESENT_DUMP` da solo salva periodicamente (throttle 500 ms).
-  `WII_SCREENSHOT_PATH` su Linux è scritto solo all'uscita. I percorsi relativi sono risolti
-  rispetto alla working directory; se non esiste un frame/XFB presentato lo screenshot viene
-  saltato.
-- **Input che non risponde** — con `WII_INPUT_SCRIPT` attivo tastiera e mouse sono ignorati per
-  lo slot 0 e, a script esaurito, lo slot 0 resta neutro. Controllare che la finestra abbia il
-  focus (tastiera su Linux) e che il controller sia sullo slot 0. Lo script avanza a ogni `Poll`
-  su Linux e a ogni frame XFB su Windows.
-- **Nunchuk/Classic non riconosciuto** — il `config.ini` versionato non contiene `extension`: il
-  default è `nunchuk`. Impostare `extension=none` o `extension=classic` (minuscolo) nel
-  `config.ini` della working directory.
-- **`WiiRecomp_Tests` fallisce se manca Python 3** — senza Python 3 in configure
-  `test_codegen_split` non viene creato, ma `WiiRecomp_Tests` lo elenca tra le dipendenze.
-  Installare Python 3 e riconfigurare, oppure compilare i singoli target di test.
-- **AppImage non parte** — se FUSE non è disponibile usare
-  `--appimage-extract-and-run`; l'AppImage è x86-64 ed è costruito su `ubuntu-latest`.
-- **Crash o blocco durante il gioco** — esaminare `native_runtime.log` nella working directory.
-  Per una segnalazione servono i dati richiesti da `docs/COMPATIBILITY.md`: DOL o nome disco, log
-  con `[HOOKS]`, `[VI]`, `[PROF]`, `[CRASH]`, screenshot e riga `[PROF]` completa.
+- **`Impossibile caricare il file DOL/WBFS/ISO/RVZ specificato.`** — missing, corrupt or
+  unsupported file. For RVZ check that compression is `None` (log
+  `[RVZ] Compressione non-None non supportata`); WBFS/ISO/RVZ must be Wii disc images with a
+  DATA partition (the update partition is not mounted); the DOL must not be an `.exe` or a
+  GameCube DOL.
+- **Studio cannot find CMake or the compiler** — install CMake ≥ 3.20 and a C++20 toolchain in
+  `PATH`. On Windows Studio tries the Ninja, MinGW Makefiles and default generators and adds
+  `%USERPROFILE%\scoop\apps\mingw\current\bin` and `%USERPROFILE%\scoop\shims` to `PATH` if
+  present. Studio packages do not include CMake or a compiler.
+- **Game build fails or `Game_Native` is missing** — check the log (`logs/compilazione-*.log`
+  on Windows, the log panel on Linux). `Game_Native` exists only if the project root contains a
+  `.cpp` with the marker on its first line; regenerate with Studio or `wiirecomp`. The
+  executable name derives from the input file stem.
+- **`config.ini` ignored** — the runtime only looks for `config.ini`, `../config.ini`,
+  `../../config.ini` (plus the hardcoded legacy path on Windows); check the
+  `[CONFIG] Provo path: ...` and `[CONFIG] File configurazione aperto: ...` log lines. Unknown
+  keys and `irSensitivity`/`stickDeadzone`/`nandDirectory`/`dataDirectory` are not read.
+- **Windows update unavailable** — network access to `api.github.com` and `github.com` is
+  required, plus a release with the `WiiRecomp_Studio_Setup.exe` asset exposing `size` and
+  SHA-256 `digest`; if metadata is missing or download/verification fails Studio shows an
+  error. On Linux `Controlla aggiornamenti` only opens the release page.
+- **Graphics or dump issues on Windows** — if D3D12 fails to initialize, the runtime falls
+  back to CPU/WARP; to force the software rasterizer use `gx_backend=cpu` or
+  `WII_GX_BACKEND=cpu`. `WII_XFB_DUMP` is ignored with D3D12 (`[d3d12] WII_XFB_DUMP non
+  disponibile con renderer D3D12: dump XFB grezzo ignorato`): use the CPU backend or
+  `WII_PRESENT_DUMP`. On Linux the backend is always CPU: `gx_backend`/`WII_GX_BACKEND` have no
+  effect and there is no Vulkan backend.
+- **Missing screenshots or dumps** — `WII_DUMP_FRAME` alone does not save any BMP:
+  `WII_PRESENT_DUMP` is required. `WII_PRESENT_DUMP` alone saves periodically (500 ms
+  throttle). `WII_SCREENSHOT_PATH` on Linux is written only on exit. Relative paths are resolved
+  against the working directory; if no frame/XFB has been presented the screenshot is skipped.
+- **Input not responding** — with `WII_INPUT_SCRIPT` active keyboard and mouse are ignored for
+  slot 0 and, once the script is exhausted, slot 0 stays neutral. Check that the window has
+  focus (keyboard on Linux) and that the controller is on slot 0. The script advances on every
+  `Poll` on Linux and on every XFB frame on Windows.
+- **Nunchuk/Classic not recognized** — the versioned `config.ini` has no `extension`: the
+  default is `nunchuk`. Set `extension=none` or `extension=classic` (lowercase) in the
+  `config.ini` of the working directory.
+- **`WiiRecomp_Tests` fails without Python 3** — without Python 3 at configure time
+  `test_codegen_split` is not created, but `WiiRecomp_Tests` lists it as a dependency. Install
+  Python 3 and reconfigure, or build individual test targets.
+- **AppImage does not start** — if FUSE is unavailable use `--appimage-extract-and-run`; the
+  AppImage is x86-64 and is built on `ubuntu-latest`.
+- **Crash or freeze during gameplay** — inspect `native_runtime.log` in the working directory.
+  A report needs the data required by `docs/COMPATIBILITY.md`: DOL or disc name, a log with
+  `[HOOKS]`, `[VI]`, `[PROF]`, `[CRASH]`, a screenshot and a full `[PROF]` line.
 
-## Contribuzione e licenza
+## Contributing and license
 
-- **Licenza**: GNU General Public License v3.0 (`LICENSE`). I contributi e i derivati sono
-  distribuiti negli stessi termini.
-- **Segnalazioni**: aprire una issue sul repository
-  `https://github.com/ValerioMassimoDeCecco/wiirecomp`; per problemi di compatibilità allegare i
-  dati elencati in [Limiti noti e compatibilità](#limiti-noti-e-compatibilità).
-- **Modifiche al codice**:
-  1. lavorare su un branch dedicato, una modifica per pull request;
-  2. configurare con `WII_BUILD_TESTS=ON`, compilare ed eseguire `ctest` sulla piattaforma
-     impattata;
-  3. non committare file generati o di build (`build/`, `build-linux/`, `logs/`, `nand/`,
-     `game_path.txt`, `<stem>.cpp`/`.hpp` nella root sono in `.gitignore`);
-  4. se si modifica `anywii-tracking.json`, rigenerare `TRACKING.md` con
-     `python3 tools/tracking_to_md.py` (la CI verifica che coincida);
-  5. per modifiche che cambiano la release, aggiornare `kStudioVersion` in
-     `src/gui/studio_version.hpp` e, se serve, `.github/release-notes/<tag>.md`;
-  6. non esistono linter/formatter configurati: mantenere lo stile del codice circostante.
-- **Riferimenti interni**: `docs/EXECUTION_MODEL.md` descrive il modello di esecuzione,
-  `docs/COMPATIBILITY.md` lo stato di compatibilità, `TRACKING.md` l'avanzamento dei lavori.
-  Alcune parti di `docs/` sono obsolete rispetto al codice: in caso di discrepanza vale il codice.
-
-## Community
-
-Canale community Fluxer: <https://fluxer.gg/sdpwEuee>.
+- **License**: GNU General Public License v3.0 (`LICENSE`). Contributions and derivatives are
+  distributed under the same terms.
+- **Reports**: open an issue on the repository
+  `https://github.com/ValerioMassimoDeCecco/wiirecomp`; for compatibility issues attach the data
+  listed in [Known limits and compatibility](#known-limits-and-compatibility).
+- **Code changes**:
+  1. work on a dedicated branch, one change per pull request;
+  2. configure with `WII_BUILD_TESTS=ON`, build and run `ctest` on the affected platform;
+  3. do not commit generated or build files (`build/`, `build-linux/`, `logs/`, `nand/`,
+     `game_path.txt`, `<stem>.cpp`/`.hpp` in the root are in `.gitignore`);
+  4. if you change `anywii-tracking.json`, regenerate `TRACKING.md` with
+     `python3 tools/tracking_to_md.py` (CI checks that they match);
+  5. for release-changing changes, update `kStudioVersion` in `src/gui/studio_version.hpp` and,
+     if needed, `.github/release-notes/<tag>.md`;
+  6. no linter/formatter is configured: keep the style of the surrounding code.
+- **Internal references**: `docs/EXECUTION_MODEL.md` describes the execution model,
+  `docs/COMPATIBILITY.md` the compatibility status, `TRACKING.md` the work progress. Some parts
+  of `docs/` are outdated compared to the code: when in doubt, the code is the source of truth.
 
 Repository: <https://github.com/ValerioMassimoDeCecco/wiirecomp> ·
 Release: <https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest>
