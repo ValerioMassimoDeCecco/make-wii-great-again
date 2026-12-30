@@ -1253,15 +1253,39 @@ static void testGuestPageEpochs() {
 static void testFramePacing() {
     using namespace WiiPort;
     const double T = kGuestFrameBudgetSec;
-    CHECK(PacingScaleForWork(0.0) == 1.0, "pacing: lavoro nullo -> scala 1");
-    CHECK(PacingScaleForWork(T * 0.5) == 1.0, "pacing: sotto budget -> scala 1");
-    CHECK(PacingScaleForWork(T) == 1.0, "pacing: esattamente al budget -> scala 1");
-    CHECK(std::fabs(PacingScaleForWork(T * 2.0) - 0.5) < 1e-12, "pacing: 2x budget -> scala 0.5");
-    CHECK(std::fabs(PacingScaleForWork(0.069) - T / 0.069) < 1e-12, "pacing: 69 ms -> T/69ms");
-    CHECK(PacingScaleForWork(1000.0) == kMinTimeScale, "pacing: lavoro enorme -> floor kMinTimeScale");
-    CHECK(PacingScaleForWork(std::numeric_limits<double>::quiet_NaN()) == 1.0, "pacing: NaN -> scala 1");
-    CHECK(PacingScaleForWork(-1.0) == 1.0, "pacing: negativo -> scala 1");
-    CHECK(PacingScaleForWork(std::numeric_limits<double>::infinity()) == kMinTimeScale, "pacing: infinito -> floor");
+    const double NaN = std::numeric_limits<double>::quiet_NaN();
+    CHECK(PacingTargetScale(0.0) == 1.0, "pacing: lavoro nullo -> scala 1");
+    CHECK(PacingTargetScale(T * 0.5) == 1.0, "pacing: sotto budget -> scala 1");
+    CHECK(PacingTargetScale(T) == 1.0, "pacing: esattamente al budget -> scala 1");
+    CHECK(PacingTargetScale(T * 1.5) == 1.0, "pacing: deadband sotto 2x budget -> scala 1");
+    CHECK(PacingTargetScale(2.0 * T) == 1.0, "pacing: esattamente 2x budget -> scala 1");
+    CHECK(std::fabs(PacingTargetScale(T * 4.0) - 0.25) < 1e-12, "pacing: 4x budget -> scala 0.25");
+    CHECK(std::fabs(PacingTargetScale(0.069) - T / 0.069) < 1e-12, "pacing: 69 ms -> T/69ms");
+    CHECK(PacingTargetScale(1000.0) == kMinTimeScale, "pacing: lavoro enorme -> floor kMinTimeScale");
+    CHECK(PacingTargetScale(NaN) == 1.0, "pacing: NaN -> scala 1");
+    CHECK(PacingTargetScale(-1.0) == 1.0, "pacing: negativo -> scala 1");
+    CHECK(PacingTargetScale(std::numeric_limits<double>::infinity()) == kMinTimeScale, "pacing: infinito -> floor");
+
+    // Attacco immediato quando il target scende sotto la scala attuale.
+    CHECK(std::fabs(PacingNextScale(1.0, T * 4.0) - 0.25) < 1e-12, "pacing: attacco immediato");
+    CHECK(std::fabs(PacingNextScale(0.5, T * 4.0) - 0.25) < 1e-12, "pacing: attacco da scala intermedia");
+    CHECK(PacingNextScale(1.0, 1000.0) == kMinTimeScale, "pacing: attacco al floor");
+    // Rilascio rapido (x2) quando il lavoro e' sotto budget.
+    double s = kMinTimeScale;
+    for (double want : {0.1, 0.2, 0.4, 0.8, 1.0}) {
+        s = PacingNextScale(s, 0.0);
+        CHECK(std::fabs(s - want) < 1e-12, "pacing: rilascio rapido x2");
+    }
+    // Rilascio lento (x1.25) quando il lavoro e' tra budget e soglia.
+    s = PacingNextScale(0.4, T * 1.5);
+    CHECK(std::fabs(s - 0.5) < 1e-12, "pacing: rilascio lento in deadband");
+    // Il rilascio non supera il target di attacco.
+    s = PacingNextScale(0.32, T * 4.0);
+    CHECK(std::fabs(s - 0.25) < 1e-12, "pacing: attacco con target sotto corrente");
+    s = PacingNextScale(0.05, T * 4.0); // target 0.25 > 0.05, lavoro > T -> x1.25
+    CHECK(std::fabs(s - 0.0625) < 1e-12, "pacing: rilascio lento verso target");
+    CHECK(PacingNextScale(0.42, NaN) == 0.42, "pacing: NaN mantiene scala attuale");
+    CHECK(PacingNextScale(0.42, -1.0) == 0.42, "pacing: negativo mantiene scala attuale");
 
     g_WiiTimeScale.store(1.0, std::memory_order_relaxed);
     FramePacer pacer;

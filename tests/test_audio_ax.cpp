@@ -319,6 +319,58 @@ void TestAxMailProtocol() {
     std::printf("ok: AX mail protocol\n");
 }
 
+void TestPollTimeoutLoop() {
+    uint32_t mem[0x400] = {};
+    auto at = [&](uint32_t a) -> uint32_t& { return mem[a & 0x3FFu]; };
+    auto rd = [&](uint32_t a) { return mem[a & 0x3FFu]; };
+    const uint32_t body = 0x801701BCu, chk = 0x80170238u, poll = 0x80170150u;
+    const uint32_t words[] = {
+        0x80610008u, 0x38030001u, 0x90010008u, 0x800D8B38u, 0x2C000000u, 0x41820074u,
+        0x80610008u, 0x800D8B38u, 0x7C030040u, 0x40800010u, 0x880DCEF4u, 0x2C000000u,
+        0x4182004Cu, 0x4BFFFF19u, 0x5460063Fu, 0x4182FF7Cu, 0x886DCF11u, 0x4E800020u
+    };
+    auto Load = [&]() {
+        for (int i = 0; i < 13; ++i) at(body + (uint32_t)i * 4u) = words[i];
+        for (int i = 0; i < 3; ++i) at(chk + (uint32_t)i * 4u) = words[13 + i];
+        at(poll) = words[16];
+        at(poll + 4u) = words[17];
+    };
+    Load();
+    PollTimeoutLoop loop;
+    CHECK(PollTimeoutLoop::Match(body, rd, loop));
+    CHECK(loop.bodyPc == body && loop.checkPc == chk && loop.pollPc == poll);
+    CHECK(loop.counterBaseReg == 1u && loop.counterOff == 8u);
+    CHECK(loop.globalBaseReg == 13u && loop.maxOff == 0xFFFF8B38u && loop.stopOff == 0xFFFFCEF4u && loop.pollOff == 0xFFFFCF11u);
+    CHECK(loop.counterReg == 3u && loop.tempReg == 0u && loop.maxReg == 0u && loop.stopReg == 0u && loop.checkResultReg == 0u);
+
+    at(body) = 0x38610008u;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    Load(); at(body + 4u) = 0x38030002u;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    Load(); at(body + 0x20u) = 0x7C030041u;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    Load(); at(body + 0x24u) = 0x40800011u;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    Load(); at(body + 0x30u) = 0x41820048u;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    Load(); at(chk) = 0x4BFFFF1Du;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    Load(); at(chk + 4u) = 0x5460063Eu;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    Load(); at(chk + 8u) = 0x4182FF78u;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    Load(); at(poll + 4u) = 0x4E800420u;
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    // rM == rC: cmplw confronta sempre lo stesso registro, il loop non itera a lungo.
+    Load();
+    at(body + 0x0Cu) = (at(body + 0x0Cu) & ~(31u << 21)) | (3u << 21);
+    at(body + 0x10u) = (at(body + 0x10u) & ~(31u << 16)) | (3u << 16);
+    at(body + 0x1Cu) = (at(body + 0x1Cu) & ~(31u << 21)) | (3u << 21);
+    at(body + 0x20u) = (at(body + 0x20u) & ~(31u << 11)) | (3u << 11);
+    CHECK(!PollTimeoutLoop::Match(body, rd, loop));
+    std::printf("ok: poll timeout loop matcher\n");
+}
+
 } // namespace
 
 int main() {
@@ -332,6 +384,7 @@ int main() {
     TestAramDma();
     TestAiRate();
     TestAxMailProtocol();
+    TestPollTimeoutLoop();
     std::printf("ALL AUDIO TESTS PASSED\n");
     return 0;
 }

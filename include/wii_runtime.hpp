@@ -66,6 +66,110 @@ inline uint32_t PPC_ExceptionMsr(uint32_t oldMsr) {
     return (oldMsr & ~0x04EF37u) | ((oldMsr & 0x10000u) ? 1u : 0u);
 }
 
+// Loop busy-wait con contatore e timeout:
+//   body:  lwz rC,off(rB); addi rT,rC,1; stw rT,off(rB);
+//          lwz rM,maxOff(gB); cmpwi rM,0; beq exitA;
+//          lwz rC,off(rB); lwz rM,maxOff(gB); cmplw rC,rM; bge exitB;
+//          lbz rS,stopOff(gB); cmpwi rS,0; beq check;
+//   check: bl poll; rlwinm. r0,r3,0,24,31; beq body
+//   poll:  lbz r3,pollOff(gB); blr
+// Il DIB lo usa per saltare in nativo le iterazioni che tornerebbero a body.
+struct PollTimeoutLoop {
+    uint32_t bodyPc = 0, checkPc = 0, pollPc = 0;
+    uint32_t counterBaseReg = 0, counterOff = 0;
+    uint32_t globalBaseReg = 0, maxOff = 0, stopOff = 0, pollOff = 0;
+    uint32_t counterReg = 0, tempReg = 0, maxReg = 0, stopReg = 0, checkResultReg = 0;
+
+    template <class Read32Fn>
+    static bool Match(uint32_t pc, Read32Fn read32, PollTimeoutLoop& out) {
+        if ((pc & 3u) != 0u) return false;
+        auto se16 = [](uint32_t v) { return (uint32_t)(int32_t)(int16_t)(v & 0xFFFFu); };
+        auto branchTarget = [&](uint32_t branchPc, uint32_t instr) {
+            return branchPc + (uint32_t)(int32_t)(int16_t)(instr & 0xFFFCu);
+        };
+        const uint32_t i0 = read32(pc + 0x00u);
+        if ((i0 >> 26) != 32u) return false;
+        const uint32_t rC = (i0 >> 21) & 31u;
+        const uint32_t rB = (i0 >> 16) & 31u;
+        const uint32_t cOff = se16(i0);
+        if (rB == 0u || rB == 3u || rC == rB) return false;
+        const uint32_t i1 = read32(pc + 0x04u);
+        if ((i1 >> 26) != 14u) return false;
+        const uint32_t rT = (i1 >> 21) & 31u;
+        if (((i1 >> 16) & 31u) != rC || (i1 & 0xFFFFu) != 1u || rT == rB || rT == rC) return false;
+        const uint32_t i2 = read32(pc + 0x08u);
+        if ((i2 >> 26) != 36u || ((i2 >> 21) & 31u) != rT || ((i2 >> 16) & 31u) != rB || se16(i2) != cOff) return false;
+
+        const uint32_t i3 = read32(pc + 0x0Cu);
+        if ((i3 >> 26) != 32u) return false;
+        const uint32_t rM = (i3 >> 21) & 31u;
+        const uint32_t gB = (i3 >> 16) & 31u;
+        const uint32_t maxOff = se16(i3);
+        if (gB == 0u || gB == 3u || gB == rB || gB == rC || gB == rT || rM == gB || rM == rB || rM == rC) return false;
+        const uint32_t i4 = read32(pc + 0x10u);
+        if ((i4 >> 26) != 11u || (((i4 >> 23) & 7u) != 0u) || (((i4 >> 16) & 31u) != rM) || (i4 & 0xFFFFu) != 0u) return false;
+        const uint32_t i5 = read32(pc + 0x14u);
+        if ((i5 >> 26) != 16u || (i5 & 3u) != 0u || (((i5 >> 21) & 31u) != 12u) || (((i5 >> 16) & 31u) != 2u)) return false;
+
+        const uint32_t i6 = read32(pc + 0x18u);
+        if ((i6 >> 26) != 32u || ((i6 >> 21) & 31u) != rC || ((i6 >> 16) & 31u) != rB || se16(i6) != cOff) return false;
+        const uint32_t i7 = read32(pc + 0x1Cu);
+        if ((i7 >> 26) != 32u || ((i7 >> 21) & 31u) != rM || ((i7 >> 16) & 31u) != gB || se16(i7) != maxOff) return false;
+        const uint32_t i8 = read32(pc + 0x20u);
+        if ((i8 >> 26) != 31u || ((i8 >> 1) & 0x3FFu) != 32u || (i8 & 1u) != 0u ||
+            (((i8 >> 16) & 31u) != rC) || (((i8 >> 11) & 31u) != rM)) return false;
+        const uint32_t i9 = read32(pc + 0x24u);
+        if ((i9 >> 26) != 16u || (i9 & 3u) != 0u || (((i9 >> 21) & 31u) != 4u) || (((i9 >> 16) & 31u) != 0u)) return false;
+
+        const uint32_t i10 = read32(pc + 0x28u);
+        if ((i10 >> 26) != 34u) return false;
+        const uint32_t rS = (i10 >> 21) & 31u;
+        const uint32_t stopOff = se16(i10);
+        if (((i10 >> 16) & 31u) != gB || rS == gB || rS == rB || rS == rC) return false;
+        const uint32_t i11 = read32(pc + 0x2Cu);
+        if ((i11 >> 26) != 11u || (((i11 >> 23) & 7u) != 0u) || (((i11 >> 16) & 31u) != rS) || (i11 & 0xFFFFu) != 0u) return false;
+        const uint32_t i12 = read32(pc + 0x30u);
+        if ((i12 >> 26) != 16u || (i12 & 3u) != 0u || (((i12 >> 21) & 31u) != 12u) || (((i12 >> 16) & 31u) != 2u)) return false;
+        const uint32_t checkPc = branchTarget(pc + 0x30u, i12);
+        if (checkPc == pc || (checkPc & 3u) != 0u) return false;
+
+        const uint32_t c0 = read32(checkPc);
+        if ((c0 >> 26) != 18u || (c0 & 3u) != 1u) return false;
+        const uint32_t li = c0 & 0x03FFFFFCu;
+        const uint32_t pollPc = checkPc + (uint32_t)(int32_t)((li & 0x02000000u) ? (li | 0xFC000000u) : li);
+        if (pollPc == pc || pollPc == checkPc || (pollPc & 3u) != 0u) return false;
+        const uint32_t c1 = read32(checkPc + 4u);
+        if ((c1 >> 26) != 21u || (c1 & 1u) != 1u || (((c1 >> 21) & 31u) != 3u) ||
+            (((c1 >> 11) & 31u) != 0u) || (((c1 >> 6) & 31u) != 24u) || (((c1 >> 1) & 31u) != 31u)) return false;
+        const uint32_t c1A = (c1 >> 16) & 31u;
+        if (c1A == rB || c1A == gB) return false;
+        const uint32_t c2 = read32(checkPc + 8u);
+        if ((c2 >> 26) != 16u || (c2 & 3u) != 0u || (((c2 >> 21) & 31u) != 12u) || (((c2 >> 16) & 31u) != 2u)) return false;
+        if (branchTarget(checkPc + 8u, c2) != pc) return false;
+
+        const uint32_t l0 = read32(pollPc);
+        if ((l0 >> 26) != 34u || (((l0 >> 21) & 31u) != 3u) || (((l0 >> 16) & 31u) != gB)) return false;
+        const uint32_t pollOff = se16(l0);
+        if (read32(pollPc + 4u) != 0x4E800020u) return false;
+
+        out.bodyPc = pc;
+        out.checkPc = checkPc;
+        out.pollPc = pollPc;
+        out.counterBaseReg = rB;
+        out.counterOff = cOff;
+        out.globalBaseReg = gB;
+        out.maxOff = maxOff;
+        out.stopOff = stopOff;
+        out.pollOff = pollOff;
+        out.counterReg = rC;
+        out.tempReg = rT;
+        out.maxReg = rM;
+        out.stopReg = rS;
+        out.checkResultReg = c1A;
+        return true;
+    }
+};
+
 // GameCube Controller / Serial Interface (SI) pad input snapshot.
 // Bitmask matches PAD: 0x1000 START, 0x0800 Y, 0x0400 X, 0x0200 B, 0x0100 A,
 // 0x0040 L, 0x0020 R, 0x0010 Z, 0x0008 UP, 0x0004 DOWN, 0x0002 RIGHT, 0x0001 LEFT.
@@ -3304,6 +3408,9 @@ public:
         };
         uint32_t cachedPage = ~0u;
         const uint8_t* cachedPagePtr = nullptr;
+        PollTimeoutLoop pollLoop;
+        bool pollLoopValid = false;
+        uint32_t lastPollMatchPc = ~0u;
         // Target fisico raggiunto via RFI (es. i trampolini BAT di RVL_SDK, invocati con
         // LR = indirizzo di ritorno del chiamante AOT): il codice interpretato e' una
         // subroutine che termina con RFI verso LR. Quando il PC torna a quel LR, la
@@ -3348,6 +3455,47 @@ public:
                 CheckPendingInterrupts(ctx);
                 if (rfiUnwind || ctx->pc == 0 || ctx->pc == MAGIC_IRQ_RETURN) { logZero("after-irq"); return; }
             }
+            // Idle scheduler spin (lwz rD,d(rA); cmpwi rD,0; beq -8): attesa nativa invece di
+            // interpretare il loop a vuoto. Gli interrupt vengono pompate come nel giro guest.
+            {
+                static uint32_t s_spinPc = 0;
+                static uint32_t s_spinMaskAddr = 0;
+                if (ctx->pc == s_spinPc && s_spinPc != 0) {
+                    if (Read32(s_spinMaskAddr) == 0 && (ctx->msr & 0x8000u) &&
+                        HwIrqEnabled() && !deliveringIrq && !rfiUnwind) {
+                        const bool canWait = (s_spinMaskAddr >= 0x80000000u && s_spinMaskAddr < 0x93400000u);
+                        if (canWait) {
+                            while (!guestExitRequested.load(std::memory_order_relaxed) &&
+                                   ctx->pc == s_spinPc && Read32(s_spinMaskAddr) == 0) {
+                                CheckPendingInterrupts(ctx);
+                                if (guestExitRequested.load(std::memory_order_relaxed) ||
+                                    ctx->pc != s_spinPc || Read32(s_spinMaskAddr) != 0) break;
+                                uint64_t ti0 = ProfUs();
+                                Sleep(1);
+                                g_Prof.usSleepIdle += ProfUs() - ti0;
+                            }
+                            if (rfiUnwind || ctx->pc == 0 || ctx->pc == MAGIC_IRQ_RETURN) { logZero("after-idle"); return; }
+                            if (ctx->pc != s_spinPc) continue;
+                        }
+                    }
+                } else if ((ctx->pc & 0x3FFu) <= 0x3F4u) {
+                    const uint32_t instr0 = Read32(ctx->pc);
+                    if ((instr0 >> 26) == 32u) {
+                        const uint32_t rA = (instr0 >> 16) & 31u;
+                        const uint32_t rD = (instr0 >> 21) & 31u;
+                        const uint32_t instr1 = Read32(ctx->pc + 4u);
+                        const uint32_t instr2 = Read32(ctx->pc + 8u);
+                        if (rA != 0u && (instr1 >> 26) == 11u && ((instr1 >> 21) & 31u) == 0u &&
+                            ((instr1 >> 16) & 31u) == rD && (instr1 & 0xFFFFu) == 0u &&
+                            (instr2 >> 26) == 16u && ((instr2 >> 21) & 31u) == 12u &&
+                            ((instr2 >> 16) & 31u) == 2u && (((instr2 >> 2) & 0x3FFFu) == 0x3FFEu) &&
+                            (instr2 & 3u) == 0u) {
+                            s_spinPc = ctx->pc;
+                            s_spinMaskAddr = ctx->r[rA] + (uint32_t)(int32_t)(int16_t)(instr0 & 0xFFFFu);
+                        }
+                    }
+                }
+            }
             uint32_t page = ctx->pc & ~0xFFFu;
             if (page != cachedPage) {
                 cachedPage = page;
@@ -3367,11 +3515,86 @@ public:
                 ? WII_BYTESWAP32(*reinterpret_cast<const uint32_t*>(cachedPagePtr + (ctx->pc & 0xFFFu)))
                 : Read32(ctx->pc);
 
+            uint32_t opTop = (instr >> 26) & 63u;
+            if (opTop == 32u) {
+                if (!pollLoopValid && ctx->pc != lastPollMatchPc) {
+                    lastPollMatchPc = ctx->pc;
+                    pollLoopValid = PollTimeoutLoop::Match(ctx->pc, [this](uint32_t a) { return Read32(a); }, pollLoop);
+                }
+                if (pollLoopValid && ctx->pc == pollLoop.bodyPc) {
+                    // shortcut: durante il salto gli IRQ vengono pompate a blocchi di 65536 iterazioni
+                    // (soglia TB 20250 tick); se un loop dipendesse dalla latenza esatta degli IRQ,
+                    // servirebbe pompare per iterazione.
+                    const uint32_t counterAddr = ctx->r[pollLoop.counterBaseReg] + pollLoop.counterOff;
+                    const uint32_t globalBase = ctx->r[pollLoop.globalBaseReg];
+                    const uint32_t maxAddr = globalBase + pollLoop.maxOff;
+                    const uint32_t stopAddr = globalBase + pollLoop.stopOff;
+                    const uint32_t pollAddr = globalBase + pollLoop.pollOff;
+                    auto isRamAddr = [](uint32_t a) {
+                        uint8_t top = (a >> 24) & 0xF8u;
+                        if (top == 0x00u || top == 0x80u || top == 0xC0u || top == 0xE0u) return true;
+                        uint8_t top2 = (a >> 24) & 0xFCu;
+                        return top2 == 0x90u || top2 == 0xD0u || top2 == 0x10u;
+                    };
+                    if ((counterAddr & 3u) == 0u && isRamAddr(counterAddr) && isRamAddr(maxAddr) &&
+                        isRamAddr(stopAddr) && isRamAddr(pollAddr)) {
+                        CheckPendingInterrupts(ctx);
+                        if (rfiUnwind || ctx->pc == 0 || ctx->pc == MAGIC_IRQ_RETURN) { logZero("after-poll-irq"); return; }
+                        if (ctx->pc != pollLoop.bodyPc) {
+                            pollLoopValid = false;
+                            lastPollMatchPc = ~0u;
+                            continue;
+                        }
+                        uint32_t cur = Read32(counterAddr);
+                        uint32_t lastMax = 0;
+                        bool skippedAny = false;
+                        bool redoPc = false;
+                        uint64_t lastTb = GetTimeBaseTicks();
+                        auto ApplyLoopState = [&](uint32_t counterVal) {
+                            ctx->r[pollLoop.tempReg] = counterVal;
+                            ctx->r[pollLoop.maxReg] = lastMax;
+                            ctx->r[pollLoop.counterReg] = counterVal;
+                            ctx->r[pollLoop.maxReg] = lastMax;
+                            ctx->r[pollLoop.stopReg] = 0u;
+                            ctx->r[3] = 0u;
+                            ctx->r[pollLoop.checkResultReg] = 0u;
+                            ctx->lr = pollLoop.checkPc + 4u;
+                            ctx->SetCRField(0, 0x2u | ((ctx->xer >> 31) & 1u));
+                        };
+                        while (!guestExitRequested.load(std::memory_order_relaxed)) {
+                            const uint32_t mx = Read32(maxAddr);
+                            if (mx == 0u || Read8(stopAddr) != 0u || Read8(pollAddr) != 0u) break;
+                            if (cur >= mx - 1u) break;
+                            const uint32_t target = mx - 1u;
+                            const uint32_t remaining = target - cur;
+                            const uint32_t step = remaining > 65536u ? 65536u : remaining;
+                            cur += step;
+                            lastMax = mx;
+                            skippedAny = true;
+                            Write32(counterAddr, cur);
+                            if (step == remaining) break;
+                            const uint64_t nowTb = GetTimeBaseTicks();
+                            if (nowTb - lastTb < 20250ULL) continue;
+                            lastTb = nowTb;
+                            ApplyLoopState(cur);
+                            CheckPendingInterrupts(ctx);
+                            if (rfiUnwind || ctx->pc == 0 || ctx->pc == MAGIC_IRQ_RETURN) { logZero("after-poll-irq"); return; }
+                            if (ctx->pc != pollLoop.bodyPc) { redoPc = true; break; }
+                            cur = Read32(counterAddr);
+                        }
+                        if (redoPc) {
+                            pollLoopValid = false;
+                            lastPollMatchPc = ~0u;
+                            continue;
+                        }
+                        if (skippedAny) ApplyLoopState(cur);
+                    }
+                }
+            }
             bool returned = false;
             bool branched = false;
             ++g_Prof.stepCalls;
             ++g_Prof.interpSteps;
-            uint32_t opTop = (instr >> 26) & 63u;
             ++g_Prof.stepOpCounts[opTop];
             if (opTop == 31u) ++g_Prof.xo31Counts[(instr >> 1) & 0x3FFu];
             else if (opTop == 63u) ++g_Prof.xo63Counts[(instr >> 1) & 0x3FFu];
@@ -3927,21 +4150,34 @@ inline void PPC_SetMSR(PPCContext* ctx, uint32_t newMsr) {
     if ((newMsr & 0x8000u) && g_Memory.disc.isOpen && !g_Memory.IsTuxedoKernel() &&
         g_Memory.Read32(0x800000E4u) == 0u &&
         g_Memory.activeGuestThread != 0 && GetCurrentFiber() != g_Memory.idleFiber) {
-        uint32_t sleepingThread = g_Memory.activeGuestThread;
-        g_Memory.EnsureBootFiber();
-        g_Memory.EnsureIdleFiber();
-        if (g_Memory.idleFiber) {
-            g_Memory.SaveFiberFpu(sleepingThread, ctx);
-            g_Memory.fibers[sleepingThread].handle = GetCurrentFiber();
-            g_Memory.fibers[sleepingThread].parkedInIdle = true;
-            g_Memory.idleResumePc = ctx->lr;
-            g_Memory.activeGuestThread = 0;
-            g_Memory.deliveringIrq = false;
-            SwitchToFiber(g_Memory.idleFiber);
-            g_Memory.fibers[sleepingThread].parkedInIdle = false;
-            g_Memory.wokeResumePc = g_Memory.fibers[sleepingThread].resumePc;
-            g_Memory.wokeFromIdle = true;
-            return;
+        const uint32_t lr = ctx->lr;
+        const uint32_t w0 = g_Memory.Read32(lr);
+        const uint32_t w1 = g_Memory.Read32(lr + 4u);
+        const uint32_t w2 = g_Memory.Read32(lr + 8u);
+        const uint32_t rA = (w0 >> 16) & 31u;
+        const uint32_t rD = (w0 >> 21) & 31u;
+        const bool idleSpin =
+            ((w0 >> 26) == 32u) && rA != 0u &&
+            ((w1 >> 26) == 11u) && (((w1 >> 21) & 31u) == 0u) && (((w1 >> 16) & 31u) == rD) && ((w1 & 0xFFFFu) == 0u) &&
+            ((w2 >> 26) == 16u) && (((w2 >> 21) & 31u) == 12u) && (((w2 >> 16) & 31u) == 2u) &&
+            (((w2 >> 2) & 0x3FFFu) == 0x3FFEu) && ((w2 & 3u) == 0u);
+        if (idleSpin) {
+            uint32_t sleepingThread = g_Memory.activeGuestThread;
+            g_Memory.EnsureBootFiber();
+            g_Memory.EnsureIdleFiber();
+            if (g_Memory.idleFiber) {
+                g_Memory.SaveFiberFpu(sleepingThread, ctx);
+                g_Memory.fibers[sleepingThread].handle = GetCurrentFiber();
+                g_Memory.fibers[sleepingThread].parkedInIdle = true;
+                g_Memory.idleResumePc = lr;
+                g_Memory.activeGuestThread = 0;
+                g_Memory.deliveringIrq = false;
+                SwitchToFiber(g_Memory.idleFiber);
+                g_Memory.fibers[sleepingThread].parkedInIdle = false;
+                g_Memory.wokeResumePc = g_Memory.fibers[sleepingThread].resumePc;
+                g_Memory.wokeFromIdle = true;
+                return;
+            }
         }
     }
     if (!(oldMsr & 0x8000u) && (newMsr & 0x8000u)) {

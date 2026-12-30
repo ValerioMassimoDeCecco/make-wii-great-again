@@ -136,7 +136,7 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - Evidenza decisiva `reuc_si32` (scala fissa 0.25, `time_scale.cfg`): gara visibile fino a collisione -> Arrestato -> MISSIONE FALLITA, `skipped=0`, timer a ~0.24x tempo reale, 30 present/2 s (15 fps), exit pulito.
 - `si33` (scala 0.5) invalido: il blow-up avveniva a scala 1.0 prima che il driver scrivesse il file. `si32` prova il budget 1/60; 1/30 resta non testato.
 
-### Frame pacing adattivo (implementato)
+### Frame pacing adattivo (implementato, design superato il 2026-12-30: vedi sotto)
 - `include/wii_types.hpp`: `g_WiiTimeScale` atomico sempre attivo; `GetTimeBaseTicks()` integra il tempo reale per la scala corrente (nessun ifdef). Time Base, timer, DMA AI e scadenze guest seguono la scala.
 - `include/frame_pacing.hpp` (nuovo): `kGuestFrameBudgetSec = 1/60`, `kMinTimeScale = 0.05`, `PacingScaleForWork(workSec)` (lavoro <= budget/NaN/negativo -> 1.0; altrimenti clamp(budget/work, 0.05, 1.0)); `FramePacer::OnPresent()` misura il tempo CPU del thread di gioco via `QueryThreadCycleTime` con calibrazione QPC (~5 ms spin) una tantum. Esclude le attese, quindi i menu (60 fps) restano a scala 1.0; intro/gara (60-69 ms/present) scendono a ~0.24-0.28.
 - `include/reuc_gx_bridge.hpp`: membro `FramePacer pacer_`; `submitCopy()` chiama `pacer_.OnPresent()` solo sui present riusciti (dopo render). La scala viene scritta in `g_WiiTimeScale`.
@@ -156,6 +156,33 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - Salvataggio intermittente (vedi sopra).
 - Pacing adattivo: verifica live in corso; scala 0.5/1/30 non testata; `SetFrequencyRatio` non verificato all'ascolto.
 - `copyErr=1480` (rettangoli copia EFB fuori valid_region durante la gara) ancora da indagare; copia depth EFB non implementata; parita' visiva 1:1 vs Dolphin non ancora fatta su tutte le schermate.
+
+## Sessione 2026-12-30: Loop B fast-forward, pacing ridisegnato, pulizia (reuc_adap1)
+
+### Loop B (spin iniziale, ~650M istruzioni interpretate)
+- Causa: non e' un deadlock, e' un'attesa timeout retail. Body `0x801701BC`: `lwz/addi/stw` contatore `r1+8` fino a max `-0x74c8(r13)` (`0x3000000`), polling flag `-0x30ef(r13)` via leaf `0x80170150` (`lbz r3; blr`), check `0x80170238` (`bl; rlwinm.; beq body`).
+- Fix (`include/wii_runtime.hpp`): `PollTimeoutLoop::Match` + fast-forward nel DIB quando `pc==bodyPc`: salta a `max-1` a blocchi di 65536 iterazioni scrivendo il contatore in memoria per blocco, rilegge max/stop/poll, chiama `CheckPendingInterrupts` a soglia TB `>= 20250` tick, ripristina registri/LR/CR0 del ramo loop-continue; l'ultima iterazione resta all'interprete. Commento `shortcut:` documenta l'approssimazione IRQ a blocchi.
+- Test: `TestPollTimeoutLoop()` in `tests/test_audio_ax.cpp` con parole DOL reali + mutazioni negative; `test_audio_ax.exe` -> `ALL AUDIO TESTS PASSED`.
+- Evidenza `reuc_adap1`: warning di boot a t=6s (vecchio `reuc_diag13`: schermo nero a 12s/18s); a parita' di draw (`~101-110k`) `interp=154M` contro `984M` (~830M in meno).
+
+### Frame pacing adattivo ridisegnato (`include/frame_pacing.hpp`)
+- Il design precedente (linee 139-145) era superato: death spiral sugli stall lunghi e nessun recupero rapido.
+- Nuovo: `kEngageWorkSec=2/60` (33.3 ms) deadband; `kMinTimeScale=0.05`; `PacingTargetScale(work)` = 1.0 se `work<=2T`/NaN/negativo, altrimenti `clamp(T/work, 0.05, 1.0)`; stall `work>0.25s || wall>0.25s` ignorati (mantengono la scala corrente); attacco immediato `target` se `target<=current`; rilascio `min(target, current*rate)` con rate 2.0 se `work<=T`, altrimenti 1.25. `PacingNextScale` testata anche con NaN/negativi.
+- Test: `testFramePacing()` riscritto in `tests/test_reuc_gpu.cpp`; `test_reuc_gpu.exe`: CPU/bridge/FIFO 289 + totale 327; `ctest --test-dir build -C Release -E "rel_loader|codegen_split"` 16/16.
+- Pulizia: rimossi i diagnostici temporanei da `include/wii_runtime.hpp` e `include/gx_fifo.hpp`; sistemati in place i `recompiled_game*.cpp` contaminati (nessun `tf_log`); `git grep` sui file tracciati trova residui solo in `tools/scratch/si_auto.py`/`si_adaptive.py` (clear env).
+
+### Verifica live `reuc_adap1` (NAND fresco, `SI_RACE_HOLD=120 SI_MAX_SECONDS=800`, `--play`)
+- Driver exit 0, `race_hold_done` a 643s, uscita gioco F10 exit 0. Percorso: alias -> due salvataggi passati (`reuc_084/102`) -> menu -> carriera -> difficolta' -> caricamento -> cutscene -> gara 1 -> Arrestato -> MISSIONE FALLITA (`reuc_378`) -> tap A -> menu -> gara 2 (hold 120s) -> F10.
+- Finale: `draws=123883928 verts=709652298 skipped=0 drawErr=0 copyErr=0 palErr=0 validation=0 packets=354162 presents=14179 copies=339983 texDecodes=7640 texEvict=0 pending=2360`.
+- Gara 1, timer da screenshot ogni 6s: `reuc_276=0.83` -> `reuc_318=12.23` = 11.40s guest / 42s wall ~ 0.27x (`reuc_300=7.51`, `reuc_324/330=12.53`).
+- Gara 2: `reuc_534=1.31` -> `reuc_636=27.78` = 26.47s guest / 102s wall ~ 0.260x stabile per 120s; presents 323/20s ~ 16 fps (13:39:36-13:39:56) e 292/20s ~ 14.6 fps (13:40:37-13:40:57), coerente con 60 fps * ~0.26.
+- Menu/UI: scala non loggata (diagnostica rimossa); recupero garantito da `PacingNextScale` (con `work<=T`, rate 2.0: da 0.26 a >=1 in 2 present) + test unitari; indiretto: warning boot a 60+ fps (1310 present/20s), cutscene/menu 20-29 fps, transizioni rapide. Valore esatto non misurato live.
+
+### Aperto / limiti noti
+- Salvataggio intermittente non riprodotto in `reuc_adap1`; causa ignota.
+- `copyErr=1480` non riprodotto qui (`copyErr=0`); depth EFB copy (`BP 0x43&7==3`) non implementata; parita' visiva 1:1 vs Dolphin non fatta su tutte le schermate.
+- Pacing: budget 1/60 verificato in gara (~0.26x); scala fissa 0.5 e 1/30 non testate; `SetFrequencyRatio` audio non verificato all'ascolto.
+- Overlay arancione inseguimento/chevron in gara 2 (`reuc_558..636`) non indagato.
 
 ## Licenza e attribuzione
 - `LICENSE.reuc-recomp` (GPL-3.0) copiato in root; ogni header portato cita il commit ReUC `d5b1cc6dd7b72499a075814f61c52c39cec92f74` e il file originale.

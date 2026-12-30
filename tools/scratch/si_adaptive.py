@@ -342,7 +342,19 @@ def main():
                 tap(h, "A", 220, 0)
                 acted = True
                 log(wd, f"wiimote_lost a {elapsed:.0f}s: tap A")
-            if phase == "menu":
+            if phase == "post_diff" and cls in ("loading", "loading_wii"):
+                phase = "loading"
+                loading_since = now
+                loading_key = read_stats_key(wd)
+                loading_changed = now
+                log(wd, f"LOADING ({cls}) rilevato a {elapsed:.0f}s (dopo diff)")
+            elif phase == "post_diff" and cls == "race_hud":
+                phase = "race"
+                race_since = now
+                if race_scale:
+                    set_time_scale(race_scale)
+                log(wd, f"race_hud/countdown rilevato a {elapsed:.0f}s -> fase race")
+            elif phase in ("menu", "post_diff"):
                 if cls in ("warn", "cover"):
                     if cls == "warn" or now - last_act.get("cover", -1e9) >= 25.0:
                         if cls == "cover":
@@ -417,45 +429,6 @@ def main():
                     tap(h, "A", 220, 0)
                     acted = True
                     log(wd, f"unknown dopo avvio a {elapsed:.0f}s: tap A")
-            elif phase == "post_diff":
-                if cls in ("loading", "loading_wii"):
-                    phase = "loading"
-                    loading_since = now
-                    loading_key = read_stats_key(wd)
-                    loading_changed = now
-                    log(wd, f"LOADING ({cls}) rilevato a {elapsed:.0f}s (dopo diff)")
-                elif cls == "race_hud":
-                    phase = "race"
-                    race_since = now
-                    if race_scale:
-                        set_time_scale(race_scale)
-                    log(wd, f"race_hud/countdown rilevato a {elapsed:.0f}s -> fase race")
-                elif cls == "difficulty":
-                    if now - last_act.get("difficulty", -1e9) >= 12.0:
-                        tap(h, "A", 220, 0)
-                        last_act["difficulty"] = now
-                        acted = True
-                        log(wd, f"retry difficolta A a {elapsed:.0f}s")
-                elif cls in ("dialog", "career_dialog"):
-                    tap(h, "DOWN", 150, 600)
-                    tap(h, "A", 220, 0)
-                    acted = True
-                    log(wd, f"{cls} in post_diff a {elapsed:.0f}s: DOWN+A")
-                elif cls == "save":
-                    tap(h, "A", 220, 0)
-                    acted = True
-                    log(wd, f"save in post_diff a {elapsed:.0f}s: A")
-                elif cls == "keyboard":
-                    if kb_armed:
-                        for name, hold, gap in (("A", 180, 350), ("RIGHT", 150, 350), ("RIGHT", 150, 350),
-                                                ("A", 180, 350), ("RIGHT", 150, 350), ("RIGHT", 150, 350),
-                                                ("A", 180, 450), ("PLUS", 220, 0)):
-                            tap(h, name, hold, gap)
-                    else:
-                        tap(h, "PLUS", 240, 0)
-                    kb_armed = True
-                    acted = True
-                    log(wd, f"keyboard in post_diff a {elapsed:.0f}s")
             elif phase == "loading":
                 if cls in ("loading", "loading_wii"):
                     cur = read_stats_key(wd)
