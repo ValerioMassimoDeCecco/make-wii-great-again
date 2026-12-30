@@ -219,5 +219,28 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - Push `main` (`29cc69c..b71648e`) + tag annotato `v0.5.1`; workflow `windows-build.yml` su tag esegue `build`, `appimage`, `release-assets` (pubblica `WiiRecomp_Studio_Setup.exe` e `WiiRecomp_Studio-x86_64.AppImage`).
 - Non verificato: esito CI/release (nessun `gh` autenticato in locale) e smoke test reale di ricompilazione con l'installer MSVC 0.5.1.
 
+## Sessione 2026-12-30 (fix runtime): crash bootstrap MinGW GCC 16.2 e release 0.5.2
+
+### Diagnosi
+- Sintomo: Need for Speed - Undercover ricompilato da Studio 0.5.1 con WinLibs MinGW GCC 16.2.0 crasha all'avvio (~1.1 s) con `0xC0000005` in `ntdll!RtlVirtualUnwind2` (`mov 0x8(%r9),%r8`) durante `longjmp` -> `RtlUnwind`.
+- Causa: `StartRecompiledGame` generato contiene `setjmp` e un frame ~0x19E0; GCC forza il frame pointer (`UNWIND_INFO`: FrameRegister=RBP, FrameOffset=0) ma salva `xmm6/xmm7` con `SAVE_XMM128` a offset positivi 0x1980/0x1990 rispetto a RSP finale. `RtlVirtualUnwind2` usa come base RBP (~entry RSP) e legge fuori dallo stack. Riprodotto in minimale con g++ 16.2 `-O2` (`setjmp` + buffer 6000B + clobber `xmm6/xmm7` -> exit -1073741819); spostando `setjmp` in un wrapper `noinline` minimo con corpo pesante in funzione separata -> exit 0 (funziona anche con clang++ LLVM-MinGW).
+- Evidenza PE/gdb: `.pdata`/`.xdata` exe Studio, `StartRecompiledGame` RVA [0x3fa880,0x3fd335) prima del fix; `bootFiberJmp` e stack dumpati in gdb; con ASLR off il crash non si manifestava per indirizzi stack diversi ma il bug unwind restava latente.
+
+### Fix generatore (`src/recompiler/main.cpp`)
+- Emette `static WII_NOINLINE void RunRecompiledBootstrapInitial()` (crt0, ripresa post-rfi, `ApplyArenaHiSdaPatches`, eventuale avvio runtime devkit) senza `setjmp`.
+- Emette `static WII_NOINLINE void RunRecompiledBootstrap()` con `setjmp(g_Memory.bootFiberJmp)` -> `RunRecompiledBootstrapInitial()` / `g_Memory.RunResumedFiberLoop(&g_GameContext)`.
+- `StartRecompiledGame` imposta `fiberJmpBufs[bootFiber] = &bootFiberJmp` e chiama `RunRecompiledBootstrap()`, senza `setjmp` nel frame grande.
+- Test: `tests/test_codegen_split.cpp` verifica helper emessi, assenza `setjmp(` in `StartRecompiledGame` e chiamata al wrapper.
+
+### Verifica
+- Patch diretto del main cpp NFS workspace + rebuild Ninja con g++ 16.2.0: `RunRecompiledBootstrap` [0x3fae20,0x3fae6a) frameReg=RBP/offset=0, alloc 0x20, nessun salvataggio XMM; `StartRecompiledGame` frameReg=0; run `WII_EXIT_MS=8000` exit 0, log 48797 B con present e chiusura pulita (`[MAIN] Chiusura completata con successo.`).
+- Build CLI `wiirecomp` + `test_codegen_split` in dir temp con g++ 16.2: build OK, `ALL CODEGEN SPLIT TESTS PASSED`.
+- Rigenerazione NFS con `wiirecomp.exe <rvz> <out.cpp> --split 8`: 86 TU, 1.1 s, exit 0; sezione bootstrap generata identica byte-per-byte al patch testato.
+- Non verificato: compilazione MSVC/CI della release 0.5.2 e run exe installato da installer.
+
+### Release 0.5.2 (commit `93102c1`, tag `v0.5.2`)
+- `src/gui/studio_version.hpp`: `kStudioVersion = "0.5.2"`; `.github/release-notes/v0.5.2.md`; README aggiornati a `0.5.2` nella procedura di release.
+- Push `main` (`f65fa50..93102c1`) + tag annotato `v0.5.2` (spostato sul commit rebasato dopo `f65fa50 docs: rimuovi CONTESTO.md`; `CONTESTO.md` non ricreato).
+
 ### Prossimo passo
-- Controllare run GitHub Actions del tag `v0.5.1` e presenza asset in Releases; provare `Ricompila in EXE` con Studio 0.5.1 e MinGW su NFS.
+- Controllare run GitHub Actions del tag `v0.5.2` e presenza asset in Releases (`WiiRecomp_Studio_Setup.exe`, `WiiRecomp_Studio-x86_64.AppImage`); provare `Ricompila in EXE` con Studio 0.5.2 e MinGW su NFS.
