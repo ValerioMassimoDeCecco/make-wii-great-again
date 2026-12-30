@@ -144,6 +144,20 @@ int main(int argc, char** argv) {
         Check(Contains(main, "[HOOKS] Funzioni libogc agganciate:"), "runtime hook summary present");
         Check(Contains(main, "(hook emessi: "), "runtime hook summary reports emitted count");
         Check(Contains(main, "(saltati:"), "runtime hook summary reports skipped hooks");
+        Check(Contains(main, "static WII_NOINLINE void RunRecompiledBootstrapInitial()"),
+              "bootstrap heavy path lives outside setjmp frame");
+        Check(Contains(main, "static WII_NOINLINE void RunRecompiledBootstrap()"),
+              "bootstrap setjmp wrapper emitted");
+        const size_t startFn = main.find("int StartRecompiledGame()");
+        Check(startFn != std::string::npos, "StartRecompiledGame emitted");
+        if (startFn != std::string::npos) {
+            const size_t startEnd = main.find("\n}\n", startFn);
+            const std::string startBody =
+                main.substr(startFn, startEnd == std::string::npos ? std::string::npos : startEnd - startFn);
+            Check(!Contains(startBody, "setjmp("), "StartRecompiledGame has no setjmp frame");
+            Check(Contains(startBody, "RunRecompiledBootstrap();"),
+                  "StartRecompiledGame calls bootstrap wrapper");
+        }
 
         Check(Contains(log, "[LIFTER] Diagnostica: "), "stdout lifter diagnostics");
         Check(Contains(log, "[HOOKS] Hook emessi: "), "stdout hook diagnostics");

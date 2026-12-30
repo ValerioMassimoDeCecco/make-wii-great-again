@@ -627,6 +627,50 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     }
     out << "}\n\n";
 
+    // setjmp/longjmp: GCC su Win64 forza il frame pointer nelle funzioni con setjmp.
+    // Con frame grandi l'UNWIND_INFO usa FrameRegister=RBP/FrameOffset=0 ma salva
+    // xmm/nonvol a offset positivi da RSP: UCRT longjmp -> RtlVirtualUnwind2 legge
+    // fuori dallo stack e crasha. Teniamo setjmp in un frame minimo senza salvataggi
+    // a offset; la parte pesante sta in una funzione separata senza setjmp.
+    out << "static WII_NOINLINE void RunRecompiledBootstrapInitial() {\n";
+    out << "    PPCContext& ctx = g_GameContext;\n";
+    out << "    Log(\"[PHASE] StartRecompiledGame: contesto CPU pronto, avvio crt0...\");\n";
+    out << "    Log(\"[NATIVE] Esecuzione crt0 / bootstrap / SYS_Init a " << H(dol.entryPoint) << "\");\n";
+    out << "    " << lifter.GetFunctionName(dol.entryPoint) << "(&ctx);\n";
+    // crt0 classici (es. cube.dol) terminano con rfi verso _start: la funzione C++
+    // ritorna con pc = target rfi. Riprendiamo li' invece di chiudere il gioco.
+    out << "    { uint32_t prevResumePc = 0;\n";
+    out << "      while (ctx.pc != 0 && ctx.pc != prevResumePc && g_Memory.IsRegisteredFunction(ctx.pc)";
+    if (devkitStartAddr != 0 && devkitStartAddr != dol.entryPoint) {
+        out << " && ctx.pc != " << H(devkitStartAddr);
+    }
+    out << ") {\n";
+    out << "          prevResumePc = ctx.pc;\n";
+    out << "          Log(\"[NATIVE] Ripresa post-rfi a \" + HexStr(ctx.pc));\n";
+    out << "          g_Memory.DispatchIndirectBranch(&ctx, ctx.pc);\n";
+    out << "      } }\n";
+    if (!isRetailSdk) {
+        out << "    ApplyArenaHiSdaPatches(ctx.r[13]);\n";
+    }
+    if (devkitStartAddr != 0 && devkitStartAddr != dol.entryPoint) {
+        out << "    ctx.r[1] = 0x87FFF000;\n";
+        if (detectedR2)  out << "    ctx.r[2] = " << H(detectedR2) << ";\n";
+        if (detectedR13) out << "    ctx.r[13] = " << H(detectedR13) << ";\n";
+        out << "    Log(\"[NATIVE] Avvio runtime e main() a " << H(devkitStartAddr) << "\");\n";
+        out << "    try {\n";
+        out << "        " << lifter.GetFunctionName(devkitStartAddr) << "(&ctx);\n";
+        out << "    } catch (const WiiPort::PPCLongJmpException& lj) {\n";
+        out << "        LogConsole(\"[LONGJMP] Eccezione PPCLongJmpException non gestita, targetLr=\" + HexStr(lj.targetLr));\n";
+        out << "    }\n";
+    }
+    out << "}\n\n";
+    out << "static WII_NOINLINE void RunRecompiledBootstrap() {\n";
+    out << "    if (setjmp(g_Memory.bootFiberJmp) == 0) {\n";
+    out << "        RunRecompiledBootstrapInitial();\n";
+    out << "    } else {\n";
+    out << "        g_Memory.RunResumedFiberLoop(&g_GameContext);\n";
+    out << "    }\n";
+    out << "}\n\n";
     out << "int StartRecompiledGame() {\n";
     out << "    Log(\"[PHASE] StartRecompiledGame: avvio\");\n";
     out << "    // Il percorso del gioco non e' cotto nel codice generato: argv[1], poi WII_GAME_PATH.\n";
@@ -1302,41 +1346,9 @@ int RunWiiRecompiler(int argc, char* argv[]) {
         out << "    ApplyInitialSdaPatches(ctx.r[13]);\n";
     }
     // libogc tuxedo: il boot fiber (thread host principale) puo' essere sospeso da uno switch
-    // volontario e ripreso con longjmp. Il setjmp deve stare nel frame di StartRecompiledGame.
+    // volontario e ripreso con longjmp. setjmp sta in RunRecompiledBootstrap (frame minimo).
     out << "    g_Memory.fiberJmpBufs[g_Memory.bootFiber] = &g_Memory.bootFiberJmp;\n";
-    out << "    if (setjmp(g_Memory.bootFiberJmp) == 0) {\n";
-    out << "    Log(\"[PHASE] StartRecompiledGame: contesto CPU pronto, avvio crt0...\");\n";
-    out << "    Log(\"[NATIVE] Esecuzione crt0 / bootstrap / SYS_Init a " << H(dol.entryPoint) << "\");\n";
-    out << "    " << lifter.GetFunctionName(dol.entryPoint) << "(&ctx);\n";
-    // crt0 classici (es. cube.dol) terminano con rfi verso _start: la funzione C++
-    // ritorna con pc = target rfi. Riprendiamo li' invece di chiudere il gioco.
-    out << "    { uint32_t prevResumePc = 0;\n";
-    out << "      while (ctx.pc != 0 && ctx.pc != prevResumePc && g_Memory.IsRegisteredFunction(ctx.pc)";
-    if (devkitStartAddr != 0 && devkitStartAddr != dol.entryPoint) {
-        out << " && ctx.pc != " << H(devkitStartAddr);
-    }
-    out << ") {\n";
-    out << "          prevResumePc = ctx.pc;\n";
-    out << "          Log(\"[NATIVE] Ripresa post-rfi a \" + HexStr(ctx.pc));\n";
-    out << "          g_Memory.DispatchIndirectBranch(&ctx, ctx.pc);\n";
-    out << "      } }\n";
-    if (!isRetailSdk) {
-        out << "    ApplyArenaHiSdaPatches(ctx.r[13]);\n";
-    }
-    if (devkitStartAddr != 0 && devkitStartAddr != dol.entryPoint) {
-        out << "    ctx.r[1] = 0x87FFF000;\n";
-        if (detectedR2)  out << "    ctx.r[2] = " << H(detectedR2) << ";\n";
-        if (detectedR13) out << "    ctx.r[13] = " << H(detectedR13) << ";\n";
-        out << "    Log(\"[NATIVE] Avvio runtime e main() a " << H(devkitStartAddr) << "\");\n";
-        out << "    try {\n";
-        out << "        " << lifter.GetFunctionName(devkitStartAddr) << "(&ctx);\n";
-        out << "    } catch (const WiiPort::PPCLongJmpException& lj) {\n";
-        out << "        LogConsole(\"[LONGJMP] Eccezione PPCLongJmpException non gestita, targetLr=\" + HexStr(lj.targetLr));\n";
-        out << "    }\n";
-    }
-    out << "    } else {\n";
-    out << "        g_Memory.RunResumedFiberLoop(&g_GameContext);\n";
-    out << "    }\n";
+    out << "    RunRecompiledBootstrap();\n";
     out << "    Log(\"[PHASE] StartRecompiledGame: bootstrap completato, ritorno 0\");\n";
     out << "    return 0;\n";
     out << "}\n";

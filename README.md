@@ -515,7 +515,7 @@ downloads the tools pinned with SHA-256 and creates a type 2 AppImage with an `A
 
 **Release procedure**
 
-1. Update `kStudioVersion` in `src/gui/studio_version.hpp` (currently `0.5.1`).
+1. Update `kStudioVersion` in `src/gui/studio_version.hpp` (currently `0.5.2`).
 2. Optionally add `.github/release-notes/<tag>.md` (e.g. `.github/release-notes/v0.5.0.md`).
 3. Create the annotated tag `v<kStudioVersion>` on the commit and push commit and tag.
 4. CI rejects tags other than `v<kStudioVersion>`, verifies that the binaries contain the
