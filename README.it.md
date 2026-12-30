@@ -514,7 +514,7 @@ scarica gli strumenti fissati con SHA-256 e crea un AppImage tipo 2 con `AppRun`
 
 **Procedura di release**
 
-1. Aggiorna `kStudioVersion` in `src/gui/studio_version.hpp` (attuale `0.5.0`).
+1. Aggiorna `kStudioVersion` in `src/gui/studio_version.hpp` (attuale `0.5.1`).
 2. Aggiungi facoltativamente `.github/release-notes/<tag>.md` (es. `.github/release-notes/v0.5.0.md`).
 3. Crea il tag annotato `v<kStudioVersion>` sul commit e pusha commit e tag.
 4. La CI rifiuta tag diversi da `v<kStudioVersion>`, verifica che i binari contengano il commit e
