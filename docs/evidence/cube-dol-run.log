@@ -1,7 +1,7 @@
 # Estratto redatto - cube.dol (target libogc bare-metal), build 2026-12-17
 #
 # Cosa e: estratto non integrale di due sessioni reali con il runtime AOT
-# corrente: (1) wiirecomp.exe cube.dol (riconoscimento libogc) e (2)
+# corrente: (1) make-wii-great-again.exe cube.dol (riconoscimento libogc) e (2)
 # Game_Native.exe cube.dol (esecuzione di 6 s, dump del frame 90).
 # Il file completo native_runtime.log non e versionato; qui restano solo le
 # righe citate da README/TRACKING.md, con i percorsi personali sostituiti da
@@ -16,7 +16,7 @@
 [VIDEO] VIDEO_WaitVSync inlined nel DOL: il guest attende il beam da solo (registri VI), nessun hook.
 #
 # 2) Runtime: avvio, presentazione, profilo (native_runtime.log)
-[MAIN] Avvio Wii Native Windows Runtime (WiiRecomp)...
+[MAIN] Avvio Wii Native Windows Runtime (Make Wii Great Again)...
 [VI] Presentazione interlacciato: weave (frame intero)
 [VI] Ingrandimento presenter: sharp (centro texel, testo nitido)
 [VI] Dump del frame presentato su <temp>\cube_evidence.bmp

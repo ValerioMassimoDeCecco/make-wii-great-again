@@ -38,7 +38,7 @@ struct GameConfig {
     bool LoadFromFile(const std::string& path = "config.ini") {
         std::vector<std::string> searchPaths = { path, "config.ini", "../config.ini", "../../config.ini" };
 #ifdef _WIN32
-        searchPaths.push_back("C:/Users/Valerio/Desktop/wiirecomp/config.ini");
+        searchPaths.push_back("C:/Users/Valerio/Desktop/make-wii-great-again/config.ini");
 #endif
         std::ifstream file;
         std::string loadedPath;

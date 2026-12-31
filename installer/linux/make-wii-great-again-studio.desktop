@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=WiiRecomp Studio
+Name=Make Wii Great Again Studio
 Comment=Static recompilation for Wii games
-Exec=WiiRecomp_Studio
-Icon=wii-recomp-studio
+Exec=MakeWiiGreatAgain_Studio
+Icon=make-wii-great-again-studio
 Categories=Development;
 Terminal=false

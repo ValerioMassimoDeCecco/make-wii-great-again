@@ -6,7 +6,7 @@ usage() {
 usage: install.sh [--appimage PATH | --binary PATH] [--prefix DIR] [--no-desktop]
        install.sh --uninstall [--prefix DIR]
 
-Installs WiiRecomp Studio for the current user (default prefix: ~/.local).
+Installs Make Wii Great Again Studio for the current user (default prefix: ~/.local).
   --prefix DIR    installation prefix (binary in DIR/bin, desktop entry in DIR/share)
   --no-desktop    skip the .desktop entry and icon
   --uninstall     remove a previous installation from the same prefix
@@ -45,21 +45,21 @@ case "$prefix" in
   *) prefix="$PWD/$prefix" ;;
 esac
 
-dest="$prefix/bin/WiiRecomp_Studio"
-desktop_file="$prefix/share/applications/wii-recomp-studio.desktop"
-icon_svg="$prefix/share/icons/hicolor/scalable/apps/wii-recomp-studio.svg"
-icon_jpeg="$prefix/share/icons/hicolor/256x256/apps/wii-recomp-studio.jpeg"
+dest="$prefix/bin/MakeWiiGreatAgain_Studio"
+desktop_file="$prefix/share/applications/make-wii-great-again-studio.desktop"
+icon_svg="$prefix/share/icons/hicolor/scalable/apps/make-wii-great-again-studio.svg"
+icon_jpeg="$prefix/share/icons/hicolor/256x256/apps/make-wii-great-again-studio.jpeg"
 
 if [ "$uninstall" -eq 1 ]; then
   rm -f "$dest" "$desktop_file" "$icon_svg" "$icon_jpeg"
-  echo "Removed WiiRecomp Studio from $prefix"
+  echo "Removed Make Wii Great Again Studio from $prefix"
   exit 0
 fi
 
 if [ -z "$source" ]; then
   for candidate in \
-    "$repo_root/build/appimage/WiiRecomp_Studio-x86_64.AppImage" \
-    "$repo_root/build-linux/Release/WiiRecomp_Studio"; do
+    "$repo_root/build/appimage/MakeWiiGreatAgain_Studio-x86_64.AppImage" \
+    "$repo_root/build-linux/Release/MakeWiiGreatAgain_Studio"; do
     if [ -f "$candidate" ]; then source="$candidate"; break; fi
   done
 fi
@@ -94,7 +94,7 @@ if [ "$desktop" -eq 1 ]; then
   {
     printf '[Desktop Entry]\n'
     printf 'Type=Application\n'
-    printf 'Name=WiiRecomp Studio\n'
+    printf 'Name=Make Wii Great Again Studio\n'
     printf 'Comment=Static recompilation for Wii games\n'
     printf 'Exec="%s"\n' "$dest"
     [ -n "$icon" ] && printf 'Icon=%s\n' "$icon"

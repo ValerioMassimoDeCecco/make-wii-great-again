@@ -226,7 +226,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     Log(std::string("[BOOT] Console: ") + (attachedParent ? "agganciata a processo genitore" : (allocatedConsole ? "allocata nuova console" : "nessuna console")));
     Log(std::string("[BOOT] Log file native_runtime.log: ") + (logTruncated ? "troncato, scrittura verbosa attiva" : "non apribile in scrittura"));
     Log("[PHASE 0/9] Avvio processo WinMain");
-    Log("[MAIN] Avvio Wii Native Windows Runtime (WiiRecomp)...");
+    Log("[MAIN] Avvio Wii Native Windows Runtime (Make Wii Great Again)...");
 
     // 0. Caricamento Configurazione
     Log("[PHASE 1/9] Caricamento configurazione");

@@ -749,7 +749,7 @@ public:
         searchPaths.push_back("./boot.dol");
         searchPaths.push_back("../boot.dol");
         searchPaths.push_back("../../boot.dol");
-        searchPaths.push_back("C:/Users/Valerio/Desktop/wiirecomp/boot.dol");
+        searchPaths.push_back("C:/Users/Valerio/Desktop/make-wii-great-again/boot.dol");
 
         disc.Close();
         ios.AttachDisc(nullptr);

@@ -56,7 +56,7 @@ test_res.cpp
 test_recompiled.cpp
 game_path.txt
 
-# Generated game code (created locally by WiiRecomp Studio or wiirecomp.exe)
+# Generated game code (created locally by Make Wii Great Again Studio or make-wii-great-again.exe)
 /*.cpp
 /*.hpp
 

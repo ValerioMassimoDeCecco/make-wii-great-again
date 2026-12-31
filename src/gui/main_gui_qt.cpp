@@ -1,4 +1,4 @@
-// WiiRecomp Studio — interfaccia grafica nativa Linux (Qt6 Widgets).
+// Make Wii Great Again Studio — interfaccia grafica nativa Linux (Qt6 Widgets).
 #include <QApplication>
 #include <QMainWindow>
 #include <QWidget>
@@ -171,11 +171,11 @@ std::filesystem::path WorkspacePath() {
     const QString xdg = qEnvironmentVariable("XDG_DATA_HOME");
     std::filesystem::path base;
     if (!xdg.isEmpty()) {
-        base = std::filesystem::path(xdg.toStdString()) / "WiiRecomp";
+        base = std::filesystem::path(xdg.toStdString()) / "Make Wii Great Again";
     } else {
         const QString home = QDir::homePath();
-        if (!home.isEmpty()) base = std::filesystem::path(home.toStdString()) / ".local" / "share" / "WiiRecomp";
-        else base = ExeDirectory() / "WiiRecomp_Workspace";
+        if (!home.isEmpty()) base = std::filesystem::path(home.toStdString()) / ".local" / "share" / "Make Wii Great Again";
+        else base = ExeDirectory() / "MakeWiiGreatAgain_Workspace";
     }
     return base / "versions" / (std::string(kStudioVersion) + "-" + WiiPort::BuildCommit());
 }
@@ -224,7 +224,7 @@ bool ExtractEmbeddedRuntime(const std::filesystem::path& baseDir) {
 
 bool WriteWorkspaceCMakeLists(const std::filesystem::path& ws) {
     static const char* kCMake = R"CMAKE(cmake_minimum_required(VERSION 3.20)
-project(WiiRecompWorkspace CXX)
+project(MakeWiiGreatAgainWorkspace CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(WII_VERBOSE_BUILD_LOG "Show compiler and linker diagnostics" OFF)
@@ -243,8 +243,8 @@ set(WII_GAME_GENERATED_SOURCES "")
 file(GLOB _wii_root_cpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 foreach(_f ${_wii_root_cpp})
     file(READ "${_f}" _head LIMIT 256)
-    string(FIND "${_head}" "Wii Universal AOT Recompiler (file principale)" _main_pos)
-    string(FIND "${_head}" "Wii Universal AOT Recompiler (file parte)" _part_pos)
+    string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (file principale)" _main_pos)
+    string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (file parte)" _part_pos)
     if(NOT _main_pos EQUAL -1)
         set(WII_GAME_MAIN_SOURCE "${_f}")
         list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
@@ -262,7 +262,7 @@ if(WII_GAME_MAIN_SOURCE)
     file(GLOB _wii_root_hpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp")
     foreach(_f ${_wii_root_hpp})
         file(READ "${_f}" _head LIMIT 256)
-        string(FIND "${_head}" "Wii Universal AOT Recompiler (header condiviso)" _shared_pos)
+        string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (header condiviso)" _shared_pos)
         if(NOT _shared_pos EQUAL -1)
             set(WII_GAME_SHARED_HEADER "${_f}")
         endif()
@@ -388,7 +388,7 @@ bool RunRecompilerInline(const std::filesystem::path& dolPath, const std::filesy
     std::string dolArg = dolPath.string();
     std::string outArg = outPath.string();
     std::string splitArg = "--split=" + std::to_string(PhysicalCoreCount());
-    char* argv[] = { const_cast<char*>("wiirecomp"), dolArg.data(), outArg.data(), splitArg.data(), nullptr };
+    char* argv[] = { const_cast<char*>("make-wii-great-again"), dolArg.data(), outArg.data(), splitArg.data(), nullptr };
 
     AppendConsoleLog(QStringLiteral("[RECOMP] Avvio recompiler in-process: input=") +
                      QString::fromStdString(dolPath.string()) + QStringLiteral(" output=") +
@@ -397,7 +397,7 @@ bool RunRecompilerInline(const std::filesystem::path& dolPath, const std::filesy
     GuiLogStreambuf capture;
     std::streambuf* oldOut = std::cout.rdbuf(&capture);
     std::streambuf* oldErr = std::cerr.rdbuf(&capture);
-    int rc = RunWiiRecompiler(4, argv);
+    int rc = RunMakeWiiGreatAgainRecompiler(4, argv);
     std::cout.flush();
     std::cerr.flush();
     std::cout.rdbuf(oldOut);
@@ -465,9 +465,9 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
     RaiseBuildStageCap(4);
 
     AppendConsoleLog(QStringLiteral("============================================================"));
-    AppendConsoleLog(QStringLiteral("  AVVIO PIPELINE DI RICOMPILAZIONE WIIRECOMP"));
+    AppendConsoleLog(QStringLiteral("  AVVIO PIPELINE DI RICOMPILAZIONE MAKE WII GREAT AGAIN"));
     AppendConsoleLog(QStringLiteral("============================================================"));
-    AppendConsoleLog(QStringLiteral("[BOOT] WiiRecomp Studio build commit: ") + QString::fromStdString(WiiPort::BuildCommit()));
+    AppendConsoleLog(QStringLiteral("[BOOT] Make Wii Great Again Studio build commit: ") + QString::fromStdString(WiiPort::BuildCommit()));
     AppendConsoleLog(QStringLiteral("[INFO] File selezionato: ") + QString::fromStdString(dolPath.filename().string()) +
                      QStringLiteral(" (") + QString::fromStdString(dolPath.string()) + QLatin1Char(')'));
     AppendConsoleLog(QStringLiteral("[INFO] Directory radice progetto: ") + QString::fromStdString(root.string()));
@@ -616,7 +616,7 @@ class MainWindow : public QMainWindow {
 public:
     MainWindow(std::filesystem::path root, bool hasRepo)
         : projectRoot_(std::move(root)), hasRepoSources_(hasRepo) {
-        setWindowTitle(QStringLiteral("WiiRecomp Studio"));
+        setWindowTitle(QStringLiteral("Make Wii Great Again Studio"));
         setMinimumSize(760, 620);
         resize(1200, 900);
         setAcceptDrops(true);
@@ -636,7 +636,7 @@ public:
     }
 
     void initialize() {
-        AppendConsoleLog(QStringLiteral("[BOOT] WiiRecomp Studio commit=") + QString::fromStdString(WiiPort::BuildCommit()));
+        AppendConsoleLog(QStringLiteral("[BOOT] Make Wii Great Again Studio commit=") + QString::fromStdString(WiiPort::BuildCommit()));
         AppendConsoleLog(QStringLiteral("[GUI] Radice progetto=") + QString::fromStdString(projectRoot_.string()) +
                          QStringLiteral(" sorgentiRepo=") + (hasRepoSources_ ? QStringLiteral("si") : QStringLiteral("no")));
 
@@ -1109,8 +1109,8 @@ private:
         updateBtn_->setText(QStringLiteral("Controllo..."));
         updateUiState();
         auto* nam = new QNetworkAccessManager(this);
-        QNetworkRequest req(QUrl(QStringLiteral("https://api.github.com/repos/ValerioMassimoDeCecco/wiirecomp/releases/latest")));
-        req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("WiiRecomp-Studio"));
+        QNetworkRequest req(QUrl(QStringLiteral("https://api.github.com/repos/ValerioMassimoDeCecco/make-wii-great-again/releases/latest")));
+        req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Make-Wii-Great-Again-Studio"));
         req.setTransferTimeout(8000);
         QNetworkReply* reply = nam->get(req);
         connect(reply, &QNetworkReply::finished, this, [this, reply, nam]() {
@@ -1130,10 +1130,10 @@ private:
             const auto current = ParseStudioVersion(kStudioVersion);
             if (latest && current && *latest > *current) {
                 const auto answer = QMessageBox::question(this, QStringLiteral("Aggiornamenti Studio"),
-                    QStringLiteral("È disponibile WiiRecomp Studio %1.\nAprire la pagina della release?").arg(tag),
+                    QStringLiteral("È disponibile Make Wii Great Again Studio %1.\nAprire la pagina della release?").arg(tag),
                     QMessageBox::Yes | QMessageBox::No);
                 if (answer == QMessageBox::Yes) {
-                    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest")));
+                    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ValerioMassimoDeCecco/make-wii-great-again/releases/latest")));
                 }
             } else {
                 QMessageBox::information(this, QStringLiteral("Aggiornamenti Studio"),
@@ -1173,7 +1173,7 @@ private:
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("WiiRecomp Studio"));
+    QApplication::setApplicationName(QStringLiteral("Make Wii Great Again Studio"));
     QApplication::setApplicationVersion(QString::fromUtf8(kStudioVersion));
 
     bool hasRepo = false;

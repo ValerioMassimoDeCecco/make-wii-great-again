@@ -68,14 +68,14 @@ static bool FindR13Load(const WiiPort::DolExecutable& dol, uint32_t funcAddr, ui
     return false;
 }
 
-int RunWiiRecompiler(int argc, char* argv[]) {
+int RunMakeWiiGreatAgainRecompiler(int argc, char* argv[]) {
     std::cout << "=========================================================\n";
-    std::cout << "    Wii Universal AOT Recompiler (PPC750CL -> C++)\n";
+    std::cout << "    Make Wii Great Again AOT Recompiler (PPC750CL -> C++)\n";
     std::cout << "=========================================================\n";
-    std::cout << "[BUILD] wiirecomp commit: " << WiiPort::BuildCommit() << "\n";
+    std::cout << "[BUILD] make-wii-great-again commit: " << WiiPort::BuildCommit() << "\n";
 
     if (argc < 2) {
-        std::cout << "Uso: wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_file>] [--split N|auto]\n";
+        std::cout << "Uso: make-wii-great-again <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_file>] [--split N|auto]\n";
         return 1;
     }
 
@@ -477,7 +477,7 @@ int RunWiiRecompiler(int argc, char* argv[]) {
         if (dir.empty()) dir = ".";
         const std::string prefix = outStem + "_";
         static constexpr const char* kGeneratedMarker =
-            "// Codice generato automaticamente da Wii Universal AOT Recompiler";
+            "// Codice generato automaticamente da Make Wii Great Again AOT Recompiler";
         std::error_code ec;
         for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
             if (ec) break;
@@ -546,7 +546,7 @@ int RunWiiRecompiler(int argc, char* argv[]) {
         // Preambolo e prototipi comuni a tutti i TU, scritti una sola volta:
         // i file .cpp lo includono invece di ripetere include e migliaia di prototipi.
         std::ostringstream shared;
-        shared << "// Codice generato automaticamente da Wii Universal AOT Recompiler (header condiviso)\n";
+        shared << "// Codice generato automaticamente da Make Wii Great Again AOT Recompiler (header condiviso)\n";
         shared << "#pragma once\n";
         shared << "#ifndef NOMINMAX\n";
         shared << "#define NOMINMAX\n";
@@ -582,12 +582,12 @@ int RunWiiRecompiler(int argc, char* argv[]) {
                   << sharedHeaderPath.string()
                   << " (" << sharedHeaderText.size() << " byte)\n";
 
-        out << "// Codice generato automaticamente da Wii Universal AOT Recompiler (file principale)\n";
+        out << "// Codice generato automaticamente da Make Wii Great Again AOT Recompiler (file principale)\n";
         out << "#include \"" << sharedHeaderName << "\"\n\n";
         out << "namespace WiiPort { PPCContext g_GameContext; }\n\n";
     } else {
         // Header del file generato (legacy a file unico, --split 1)
-        out << "// Codice generato automaticamente da Wii Universal AOT Recompiler (file principale)\n";
+        out << "// Codice generato automaticamente da Make Wii Great Again AOT Recompiler (file principale)\n";
         out << "#ifndef NOMINMAX\n";
         out << "#define NOMINMAX\n";
         out << "#endif\n";
@@ -1433,7 +1433,7 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     if (splitCount > 1) {
         for (size_t c = 1; c < chunks.size(); ++c) {
             std::ostringstream part;
-            part << "// Codice generato automaticamente da Wii Universal AOT Recompiler (file parte)\n";
+            part << "// Codice generato automaticamente da Make Wii Great Again AOT Recompiler (file parte)\n";
             part << "#include \"" << sharedHeaderName << "\"\n\n";
             for (size_t idx : chunks[c]) part << bodies[idx];
             std::filesystem::path partPath =

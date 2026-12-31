@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/logo.jpeg" alt="WiiRecomp" width="420">
+  <img src="assets/logo.jpeg" alt="Make Wii Great Again" width="420">
 </p>
 
-<h1 align="center">WiiRecomp</h1>
+<h1 align="center">Make Wii Great Again</h1>
 
 <p align="center">
-  <a href="https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
-  <a href="https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest"><img src="https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux x64"></a>
+  <a href="https://github.com/ValerioMassimoDeCecco/make-wii-great-again/releases/latest"><img src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
+  <a href="https://github.com/ValerioMassimoDeCecco/make-wii-great-again/releases/latest"><img src="https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux x64"></a>
   <a href="https://fluxer.gg/sdpwEuee"><img src="https://img.shields.io/badge/Community-Fluxer-5865F2?style=for-the-badge" alt="Community Fluxer"></a>
 </p>
 
@@ -37,8 +37,8 @@
   - [Pacchetti e release](#pacchetti-e-release)
   - [CI](#ci)
 - [Comandi e uso](#comandi-e-uso)
-  - [CLI wiirecomp](#cli-wiirecomp)
-  - [WiiRecomp Studio](#wiirecomp-studio)
+  - [CLI make-wii-great-again](#cli-make-wii-great-again)
+  - [Make Wii Great Again Studio](#make-wii-great-again-studio)
   - [Eseguibile del gioco](#eseguibile-del-gioco)
   - [Input](#input)
 - [Test e linting](#test-e-linting)
@@ -47,7 +47,7 @@
 
 ## Cos'è e destinatari
 
-WiiRecomp è un ricompilatore statico *ahead-of-time* (AOT) e un runtime nativo per giochi
+Make Wii Great Again è un ricompilatore statico *ahead-of-time* (AOT) e un runtime nativo per giochi
 Nintendo Wii (CPU PowerPC 750CL "Broadway"). Il codice macchina del gioco viene tradotto in C++,
 compilato con la toolchain di sistema in un eseguibile nativo (Windows o Linux) ed eseguito
 ricreando in software (HLE) i sottosistemi della console: grafica GX, audio AX, IOS/Starlet,
@@ -59,7 +59,7 @@ input, memoria e salvataggi su filesystem host.
 - È destinato a sviluppatori e utenti tecnici che vogliono ricompilare giochi Wii su Windows
   x64 o Linux x86-64, e a chi vuole contribuire al progetto.
 - La compatibilità è sperimentale e limitata (vedi [Limiti noti e compatibilità](#limiti-noti-e-compatibilità)).
-- WiiRecomp Studio è la GUI che automatizza selezione del file, ricompilazione e compilazione;
+- Make Wii Great Again Studio è la GUI che automatizza selezione del file, ricompilazione e compilazione;
   i pacchetti di Studio **non includono** CMake né un compilatore C++, necessari per compilare i
   giochi.
 
@@ -69,11 +69,11 @@ input, memoria e salvataggi su filesystem host.
   (Windows `X:` o `\\.\X:`, Linux `/dev/sr0..7`, `/dev/cdrom`, `/dev/dvd`). Da WBFS/ISO/RVZ viene
   decrittata la partizione DATA (AES-128-CBC); la partizione update non viene montata. RVZ è
   supportato solo con compressione `None`. Uso:
-  `wiirecomp <file> [output.cpp] [--symbols <map>] [--split N|auto]` (dettagli in
-  [CLI wiirecomp](#cli-wiirecomp)) oppure `Ricompila in EXE` / `Ricompila nativo Linux` in Studio.
-- **WiiRecomp Studio** — GUI Windows (Win32) e Linux (Qt 6): selezione file, drag&drop, avvio con
+  `make-wii-great-again <file> [output.cpp] [--symbols <map>] [--split N|auto]` (dettagli in
+  [CLI make-wii-great-again](#cli-make-wii-great-again)) oppure `Ricompila in EXE` / `Ricompila nativo Linux` in Studio.
+- **Make Wii Great Again Studio** — GUI Windows (Win32) e Linux (Qt 6): selezione file, drag&drop, avvio con
   un percorso come primo argomento, rilevamento disco ottico, log filtrabile e costruzione
-  dell'eseguibile nativo nel workspace. Vedi [WiiRecomp Studio](#wiirecomp-studio).
+  dell'eseguibile nativo nel workspace. Vedi [Make Wii Great Again Studio](#make-wii-great-again-studio).
 - **Runtime nativo** — Windows: finestra Win32, presenter D3D12, backend GX D3D12 predefinito con
   fallback CPU, audio XAudio2, input XInput/DualSense HID. Linux: video/audio/input SDL2 e
   rasterizzatore GX CPU. Vedi [Eseguibile del gioco](#eseguibile-del-gioco).
@@ -95,7 +95,7 @@ input, memoria e salvataggi su filesystem host.
 | Ambito | Tecnologie |
 | :--- | :--- |
 | Linguaggio e build | C++20, CMake ≥ 3.20 |
-| Ricompilatore (`wiirecomp`) | Lifter PowerPC 750CL → C++ (`include/ppc_lifter.hpp`), lettori DOL/WBFS/ISO/RVZ, import simboli |
+| Ricompilatore (`make-wii-great-again`) | Lifter PowerPC 750CL → C++ (`include/ppc_lifter.hpp`), lettori DOL/WBFS/ISO/RVZ, import simboli |
 | Runtime | Header-only `include/wii_runtime.hpp` + `src/runtime/native_main.cpp` (Windows) / `native_main_linux.cpp` (Linux) |
 | Grafica Windows | Win32, Direct3D 12 (`gx_d3d12_*.hpp`, `native_renderer_d3d12.hpp`); fallback software (`gx_fifo.hpp`) |
 | Grafica Linux | SDL2 (`native_renderer_sdl.hpp`) + rasterizzatore GX CPU (`gx_fifo.hpp`); nessun backend Vulkan implementato |
@@ -107,9 +107,9 @@ input, memoria e salvataggi su filesystem host.
 
 ### Flusso di esecuzione
 
-1. **Ricompilazione** — `wiirecomp` carica il DOL o l'immagine disco, individua il DOL principale e
+1. **Ricompilazione** — `make-wii-great-again` carica il DOL o l'immagine disco, individua il DOL principale e
    traduce le funzioni PowerPC in C++. Ogni file generato inizia con un marcatore:
-   `Wii Universal AOT Recompiler (file principale)`, `(file parte)` oppure
+   `Make Wii Great Again AOT Recompiler (file principale)`, `(file parte)` oppure
    `(header condiviso)`. `CMakeLists.txt` cerca i `.cpp` con questi marcatori nella propria
    directory e crea il target `Game_Native`; il nome dell'eseguibile è lo stem del file
    principale.
@@ -128,8 +128,8 @@ input, memoria e salvataggi su filesystem host.
 
 ```mermaid
 flowchart TD
-    IN["Input: DOL / WBFS / ISO / RVZ / disco"] --> CLI["wiirecomp (CLI AOT)"]
-    WS["WiiRecomp Studio (Win32 / Qt 6)"] --> CLI
+    IN["Input: DOL / WBFS / ISO / RVZ / disco"] --> CLI["make-wii-great-again (CLI AOT)"]
+    WS["Make Wii Great Again Studio (Win32 / Qt 6)"] --> CLI
     CLI --> GEN["Sorgenti C++ generati<br/>stem.cpp / stem_N.cpp / stem_shared.hpp"]
     GEN --> BUILD["CMake target Game_Native"]
     WS --> BUILD
@@ -172,18 +172,18 @@ Per segnalare un titolo, `docs/COMPATIBILITY.md` richiede: DOL o nome del disco,
 ## Struttura del repository
 
 ```text
-wiirecomp/
+make-wii-great-again/
 ├─ src/
-│  ├─ recompiler/          # CLI wiirecomp: main.cpp (codegen), cli_main.cpp
+│  ├─ recompiler/          # CLI make-wii-great-again: main.cpp (codegen), cli_main.cpp
 │  ├─ runtime/             # native_main.cpp (Windows), native_main_linux.cpp (Linux)
 │  └─ gui/                 # Studio Windows (main_gui.cpp), Studio Linux Qt (main_gui_qt.cpp), versione e log
 ├─ include/                # lifter, runtime header-only, GX D3D12/CPU, input, IOS, formati disco/asset
 ├─ tests/                  # test C++ registrati con CTest
 ├─ tools/                  # script Python diagnostici e generatori di DOL/REL di test
 ├─ installer/
-│  ├─ WiiRecompStudio.iss  # installer Windows Inno Setup
+│  ├─ MakeWiiGreatAgainStudio.iss  # installer Windows Inno Setup
 │  ├─ studio.ico
-│  └─ linux/               # install.sh, build-appimage.sh, AppRun, wii-recomp-studio.desktop
+│  └─ linux/               # install.sh, build-appimage.sh, AppRun, make-wii-great-again-studio.desktop
 ├─ assets/                 # logo.jpeg
 ├─ docs/                   # COMPATIBILITY.md, EXECUTION_MODEL.md, piani e specifiche
 ├─ .github/
@@ -211,31 +211,31 @@ I file prodotti localmente da Studio o dalla CLI (`build/`, `build-linux/`, `log
 | Linux x86-64 | Debian/Ubuntu: `cmake g++ pkg-config qt6-base-dev libsdl2-dev libssl-dev` (`xvfb` solo per esecuzione headless/CI). CMake richiede OpenSSL, PkgConfig, SDL2 e Threads; Qt 6 Widgets/Network serve solo per costruire Studio. Versioni minime di Qt 6, SDL2 e GCC/Clang: `[DA VERIFICARE]` (nessun minimo fissato in CMake; la CI usa i pacchetti di `ubuntu-latest`). |
 | Python 3 | Opzionale. Serve per generare i DOL/REL sintetici dei test `rel_loader` e `codegen_split`. |
 | Inno Setup 6 | Solo per creare l'installer Windows (`ISCC.exe`); la CI usa la 6.7.1. |
-| Strumenti per compilare i giochi | CMake ≥ 3.20 e compilatore C++20 nel `PATH`, più le dipendenze runtime (Windows: SDK MSVC/MinGW; Linux: OpenSSL, pkg-config, SDL2, Threads). Non sono inclusi nei pacchetti WiiRecomp Studio. |
+| Strumenti per compilare i giochi | CMake ≥ 3.20 e compilatore C++20 nel `PATH`, più le dipendenze runtime (Windows: SDK MSVC/MinGW; Linux: OpenSSL, pkg-config, SDL2, Threads). Non sono inclusi nei pacchetti Make Wii Great Again Studio. |
 | GPU | Windows: Direct3D 12 Feature Level 11_0 consigliata; in caso di indisponibilità il runtime ripiega su CPU/WARP. Linux: nessuna GPU richiesta (rasterizzatore CPU). |
 
 ## Installazione
 
 ### Windows
 
-1. Scarica `WiiRecomp_Studio_Setup.exe` da
-   [Releases](https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest).
+1. Scarica `MakeWiiGreatAgain_Studio_Setup.exe` da
+   [Releases](https://github.com/ValerioMassimoDeCecco/make-wii-great-again/releases/latest).
 2. Esegui l'installer. È per-utente (`PrivilegesRequired=lowest`), x64, installa in
-   `%LOCALAPPDATA%\Programs\WiiRecomp Studio`; lingue italiano/inglese; crea il collegamento nel
-   menu Start (preselezionato) e sul desktop (opzionale). Rimuove eventuali `WiiRecompLauncher.exe`
+   `%LOCALAPPDATA%\Programs\Make Wii Great Again Studio`; lingue italiano/inglese; crea il collegamento nel
+   menu Start (preselezionato) e sul desktop (opzionale). Rimuove eventuali `MakeWiiGreatAgainLauncher.exe`
    e il relativo collegamento delle versioni precedenti. La disinstallazione usa `unins000.exe`
    nella cartella di installazione.
 3. Installazione silenziosa:
    ```powershell
-   .\WiiRecomp_Studio_Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\percorso\WiiRecomp Studio"
+   .\MakeWiiGreatAgain_Studio_Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\percorso\Make Wii Great Again Studio"
    ```
-   L'updater usa `WiiRecomp_Studio_Setup.exe /SILENT /NORESTART /RESTARTSTUDIO=1 /LOG`.
+   L'updater usa `MakeWiiGreatAgain_Studio_Setup.exe /SILENT /NORESTART /RESTARTSTUDIO=1 /LOG`.
 4. Per compilare giochi installa Visual Studio 2022 con workload C++ e CMake nel `PATH` (in
    alternativa MinGW-w64 + CMake/Ninja). I generatori provati da Studio sono, in ordine: Ninja,
    MinGW Makefiles, generatore predefinito.
 5. Al primo avvio Studio estrae il runtime incorporato nel workspace
-   `%LOCALAPPDATA%\WiiRecomp\versions\<versione>-<commit>`; se la cartella non è scrivibile usa
-   `WiiRecomp_Workspace` accanto all'eseguibile. Ogni versione/commit ha un workspace separato
+   `%LOCALAPPDATA%\Make Wii Great Again\versions\<versione>-<commit>`; se la cartella non è scrivibile usa
+   `MakeWiiGreatAgain_Workspace` accanto all'eseguibile. Ogni versione/commit ha un workspace separato
    con file `.studio-ready`.
 6. Avvia Studio, seleziona il gioco con `Sfoglia file` (o drag&drop), premi `Ricompila in EXE`,
    poi `Avvia gioco`.
@@ -245,14 +245,14 @@ I file prodotti localmente da Studio o dalla CLI (`build/`, `build-linux/`, `log
 **Opzione A — AppImage dalla release**
 
 ```bash
-chmod +x WiiRecomp_Studio-x86_64.AppImage
-./WiiRecomp_Studio-x86_64.AppImage
+chmod +x MakeWiiGreatAgain_Studio-x86_64.AppImage
+./MakeWiiGreatAgain_Studio-x86_64.AppImage
 ```
 
 Se FUSE non è disponibile (container, CI), estrai ed esegui con:
 
 ```bash
-./WiiRecomp_Studio-x86_64.AppImage --appimage-extract-and-run
+./MakeWiiGreatAgain_Studio-x86_64.AppImage --appimage-extract-and-run
 ```
 
 Distribuzioni Linux testate: `[DA VERIFICARE]` (la CI usa `ubuntu-latest`).
@@ -260,17 +260,17 @@ Distribuzioni Linux testate: `[DA VERIFICARE]` (la CI usa `ubuntu-latest`).
 **Opzione B — `install.sh` per-utente (dal repository)**
 
 ```bash
-bash installer/linux/install.sh --appimage ./WiiRecomp_Studio-x86_64.AppImage
+bash installer/linux/install.sh --appimage ./MakeWiiGreatAgain_Studio-x86_64.AppImage
 # oppure da build locale:
-bash installer/linux/install.sh --binary build-linux/Release/WiiRecomp_Studio
+bash installer/linux/install.sh --binary build-linux/Release/MakeWiiGreatAgain_Studio
 ```
 
 - Prefisso predefinito: `${HOME:-/tmp}/.local`; opzioni: `--prefix DIR`, `--no-desktop`,
   `--uninstall [--prefix DIR]`.
-- Copia in `$PREFIX/bin/WiiRecomp_Studio`, crea `$PREFIX/share/applications/wii-recomp-studio.desktop`
+- Copia in `$PREFIX/bin/MakeWiiGreatAgain_Studio`, crea `$PREFIX/share/applications/make-wii-great-again-studio.desktop`
   e le icone in `$PREFIX/share/icons/hicolor/...` (derivate da `assets/logo.jpeg`).
-- Senza `--appimage`/`--binary` cerca `build/appimage/WiiRecomp_Studio-x86_64.AppImage`, poi
-  `build-linux/Release/WiiRecomp_Studio`.
+- Senza `--appimage`/`--binary` cerca `build/appimage/MakeWiiGreatAgain_Studio-x86_64.AppImage`, poi
+  `build-linux/Release/MakeWiiGreatAgain_Studio`.
 
 Per compilare giochi su Linux (non serve Qt 6; serve solo per costruire Studio):
 
@@ -278,8 +278,8 @@ Per compilare giochi su Linux (non serve Qt 6; serve solo per costruire Studio):
 sudo apt-get install cmake g++ pkg-config libsdl2-dev libssl-dev
 ```
 
-Workspace di Studio Linux: `$XDG_DATA_HOME/WiiRecomp/versions/<versione>-<commit>`, altrimenti
-`~/.local/share/WiiRecomp/versions/<versione>-<commit>`, con fallback `WiiRecomp_Workspace`
+Workspace di Studio Linux: `$XDG_DATA_HOME/Make Wii Great Again/versions/<versione>-<commit>`, altrimenti
+`~/.local/share/Make Wii Great Again/versions/<versione>-<commit>`, con fallback `MakeWiiGreatAgain_Workspace`
 accanto all'eseguibile.
 
 ### Dal sorgente
@@ -288,9 +288,9 @@ accanto all'eseguibile.
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DWII_BUILD_TESTS=ON
-cmake --build build --config Release --target WiiRecomp_Studio
-cmake --build build --config Release --target wiirecomp
-cmake --build build --config Release --target WiiRecomp_Tests
+cmake --build build --config Release --target MakeWiiGreatAgain_Studio
+cmake --build build --config Release --target make-wii-great-again
+cmake --build build --config Release --target MakeWiiGreatAgain_Tests
 ```
 
 Output in `build/Release/`.
@@ -324,7 +324,7 @@ configurare; per compilare solo i giochi senza Qt 6 usare il workspace generato 
 
 Il runtime cerca `config.ini` (passato come `config.ini` a `LoadFromFile`) in quest'ordine:
 `config.ini`, `../config.ini`, `../../config.ini`; su Windows aggiunge il percorso storico
-hardcoded `C:/Users/Valerio/Desktop/wiirecomp/config.ini`. Se non trova il file usa i default e
+hardcoded `C:/Users/Valerio/Desktop/make-wii-great-again/config.ini`. Se non trova il file usa i default e
 scrive `[CONFIG] Nessun config.ini trovato: uso i valori di default`.
 
 Formato: righe `key=value`; righe vuote e commenti `#`/`;` ignorati; i booleani accettano `1` o
@@ -390,7 +390,7 @@ Valori di esempio fittizi.
 | Nome | Scopo | Obbligatoria | Default | Esempio |
 | :--- | :--- | :--- | :--- | :--- |
 | `WII_STUDIO_VERSION` | Versione letta da Inno Setup (`ISCC.exe`) | Sì, per creare l'installer Windows | nessuno | `0.5.0` |
-| `WII_STUDIO_EXE` | Path di `WiiRecomp_Studio.exe` per Inno Setup | Sì, per creare l'installer Windows | nessuno | `build\Release\WiiRecomp_Studio.exe` |
+| `WII_STUDIO_EXE` | Path di `MakeWiiGreatAgain_Studio.exe` per Inno Setup | Sì, per creare l'installer Windows | nessuno | `build\Release\MakeWiiGreatAgain_Studio.exe` |
 | `WII_APPIMAGE_CACHE` | Cache per linuxdeploy, type2-runtime e appimagetool | No | `build/appimage-cache` | `/tmp/appimage-cache` |
 | `QT_PLUGINS_DIR` | Directory plugin Qt 6 usata da `build-appimage.sh` per trovare `platforms/libqxcb.so` | No | ricerca via `qmake6` e `/usr/lib*/**/qt6/plugins` | `/usr/lib/x86_64-linux-gnu/qt6/plugins` |
 | `GITHUB_SHA` | Commit incorporato nei binari se Git non è disponibile; verificato dalla CI | No | `git rev-parse HEAD`, altrimenti `unknown` | `4d7f4ba` |
@@ -418,10 +418,10 @@ Valori di esempio fittizi.
   - `TRACKING.md` — stato lavori generato da `anywii-tracking.json` con
     `python3 tools/tracking_to_md.py`.
 - **Servizi esterni**:
-  - **GitHub Releases API** `https://api.github.com/repos/ValerioMassimoDeCecco/wiirecomp/releases/latest`
+  - **GitHub Releases API** `https://api.github.com/repos/ValerioMassimoDeCecco/make-wii-great-again/releases/latest`
     — usata dal pulsante `Controlla aggiornamenti` (richiede rete). Su Windows il controllo
     (WinHTTP, timeout 5 s per fase) confronta la versione con `kStudioVersion` ed esige l'asset
-    `WiiRecomp_Studio_Setup.exe` con `size` e `digest` SHA-256; se c'è una versione nuova il
+    `MakeWiiGreatAgain_Studio_Setup.exe` con `size` e `digest` SHA-256; se c'è una versione nuova il
     download parte subito, viene verificato (dimensione e SHA-256) e l'installer parte con
     `/SILENT /NORESTART /RESTARTSTUDIO=1 /LOG`. Su Linux (Qt Network, timeout 8000 ms) viene
     mostrata una richiesta per aprire la pagina della release, senza download automatico.
@@ -438,35 +438,35 @@ Valori di esempio fittizi.
 
 | Opzione | Default | Effetto |
 | :--- | :--- | :--- |
-| `WII_BUILD_TESTS` | `ON` | Abilita `enable_testing()`, i target di test e `WiiRecomp_Tests` |
+| `WII_BUILD_TESTS` | `ON` | Abilita `enable_testing()`, i target di test e `MakeWiiGreatAgain_Tests` |
 | `WII_VERBOSE_BUILD_LOG` | `OFF` | Diagnostica verbosa: MSVC `/showIncludes` e `/VERBOSE`; GCC/Clang `-v -ftime-report` e linker `--verbose` |
 
 `WII_BUILD_COMMIT` è calcolata da CMake (non è un'opzione utente): usa `git rev-parse HEAD` se Git
 è disponibile, altrimenti `GITHUB_SHA`, altrimenti `unknown`. Il commit è incorporato in
-`wiirecomp`, `WiiRecomp_Studio` e `Game_Native` e la CI verifica che i binari di release
+`make-wii-great-again`, `MakeWiiGreatAgain_Studio` e `Game_Native` e la CI verifica che i binari di release
 contengano `GITHUB_SHA`.
 
 ### Target di build
 
 | Target | Tipo | Note |
 | :--- | :--- | :--- |
-| `wiirecomp` | Eseguibile | CLI AOT (`src/recompiler/main.cpp`, `cli_main.cpp`); collega `bcrypt` su Windows, `OpenSSL::Crypto` e `Threads::Threads` su Linux |
+| `make-wii-great-again` | Eseguibile | CLI AOT (`src/recompiler/main.cpp`, `cli_main.cpp`); collega `bcrypt` su Windows, `OpenSSL::Crypto` e `Threads::Threads` su Linux |
 | `WiiNativeRuntime` | Libreria `INTERFACE` | Include `include/` e dipendenze runtime (`bcrypt` su Windows; crypto, SDL2, Threads su Linux) |
-| `Game_Native` | Eseguibile | Creato solo se in root esiste un `.cpp` con marcatore `Wii Universal AOT Recompiler (file principale)` o `(file parte)`; `OUTPUT_NAME` = stem del file principale; su Windows usa `native_main.cpp`, su Linux `native_main_linux.cpp` |
-| `WiiRecomp_Studio` | Eseguibile | GUI: Windows Win32 con updater WinHTTP e CRT statico MSVC; Linux Qt 6 Widgets/Network |
-| `WiiRecomp_Tests` | Target custom | Compila tutti i test di regressione e `rel_runtime_compile_check`; su Windows aggiunge i test D3D12 |
+| `Game_Native` | Eseguibile | Creato solo se in root esiste un `.cpp` con marcatore `Make Wii Great Again AOT Recompiler (file principale)` o `(file parte)`; `OUTPUT_NAME` = stem del file principale; su Windows usa `native_main.cpp`, su Linux `native_main_linux.cpp` |
+| `MakeWiiGreatAgain_Studio` | Eseguibile | GUI: Windows Win32 con updater WinHTTP e CRT statico MSVC; Linux Qt 6 Widgets/Network |
+| `MakeWiiGreatAgain_Tests` | Target custom | Compila tutti i test di regressione e `rel_runtime_compile_check`; su Windows aggiunge i test D3D12 |
 | `rel_runtime_compile_check` | Libreria `OBJECT` | Verifica di sola compilazione della compatibilità tra `rel_runtime.hpp` e `wii_runtime.hpp` |
 
 Con generatori non MSVC gli output finiscono in `<build>/Release`.
 
 ### Build manuale di un gioco
 
-Il `CMakeLists.txt` della root cerca i file generati nella root del repository: esegui `wiirecomp`
+Il `CMakeLists.txt` della root cerca i file generati nella root del repository: esegui `make-wii-great-again`
 dalla root (o indica come output un percorso nella root) prima di compilare `Game_Native`.
 
 ```powershell
 # Windows (build MSVC già configurata)
-.\build\Release\wiirecomp.exe "C:\giochi\game.dol"
+.\build\Release\make-wii-great-again.exe "C:\giochi\game.dol"
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --target Game_Native
 # eseguibile: build\Release\game.exe
@@ -474,7 +474,7 @@ cmake --build build --config Release --target Game_Native
 
 ```bash
 # Linux (build già configurata)
-./build-linux/Release/wiirecomp "/home/utente/giochi/game.dol"
+./build-linux/Release/make-wii-great-again "/home/utente/giochi/game.dol"
 cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release
 cmake --build build-linux --parallel --target Game_Native
 # eseguibile: build-linux/Release/game
@@ -489,29 +489,29 @@ giochi dal workspace di Studio.
 
 ```powershell
 $version = "0.5.0"
-$studio = (Resolve-Path build/Release/WiiRecomp_Studio.exe).Path
+$studio = (Resolve-Path build/Release/MakeWiiGreatAgain_Studio.exe).Path
 New-Item -ItemType Directory -Force build/installer | Out-Null
 $env:WII_STUDIO_VERSION = $version
 $env:WII_STUDIO_EXE = $studio
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/O$((Resolve-Path build/installer).Path)" installer\WiiRecompStudio.iss
-# output: build\installer\WiiRecomp_Studio_Setup.exe
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/O$((Resolve-Path build/installer).Path)" installer\MakeWiiGreatAgainStudio.iss
+# output: build\installer\MakeWiiGreatAgain_Studio_Setup.exe
 ```
 
-`installer/WiiRecompStudio.iss` richiede `WII_STUDIO_VERSION` e `WII_STUDIO_EXE`; `AppId` è
-`WiiRecomp.Studio`.
+`installer/MakeWiiGreatAgainStudio.iss` richiede `WII_STUDIO_VERSION` e `WII_STUDIO_EXE`; `AppId` è
+`MakeWiiGreatAgain.Studio`.
 
 **AppImage Linux**
 
 ```bash
 bash installer/linux/build-appimage.sh \
-  build-linux/Release/WiiRecomp_Studio \
-  build/appimage/WiiRecomp_Studio-x86_64.AppImage
+  build-linux/Release/MakeWiiGreatAgain_Studio \
+  build/appimage/MakeWiiGreatAgain_Studio-x86_64.AppImage
 ```
 
 Lo script richiede un ELF x86-64 e il plugin Qt 6 `platforms/libqxcb.so` (cerca
 `QT_PLUGINS_DIR`, poi `qmake6 -query QT_INSTALL_PLUGINS`, poi `/usr/lib*/**/qt6/plugins`),
 scarica gli strumenti fissati con SHA-256 e crea un AppImage tipo 2 con `AppRun` che esegue
-`$HERE/usr/bin/WiiRecomp_Studio "$@"`.
+`$HERE/usr/bin/MakeWiiGreatAgain_Studio "$@"`.
 
 **Procedura di release**
 
@@ -528,10 +528,10 @@ e su `workflow_dispatch`; espone i job:
 
 | Job | Runner | Attività |
 | :--- | :--- | :--- |
-| `build` | `windows-latest` | Configura (test OFF, log verboso), compila `WiiRecomp_Studio`, verifica tag/commit, crea l'installer con Inno Setup 6.7.1, esegue smoke test di doppia installazione e disinstallazione; artifact `WiiRecomp-Studio-Setup-Windows` e `WiiRecomp-Studio-Windows-Exe` |
-| `appimage` | `ubuntu-latest` | Installa le dipendenze apt, configura `build-linux` con test ON, compila, esegue `ctest`, verifica che Studio sia un ELF contenente `GITHUB_SHA`, crea l'AppImage, smoke test con `xvfb-run ... --appimage-extract-and-run` e controllo di `.studio-ready`, test di `install.sh`; artifact `WiiRecomp-Studio-AppImage` |
-| `tests` | `windows-latest` | Configura `build-tests` con test ON, compila `WiiRecomp_Tests` ed esegue `ctest -C Release` |
-| `release-assets` | `windows-latest` | Solo per tag `v*`, dopo `build` e `appimage`: crea la release o aggiorna le note con `.github/release-notes/<tag>.md` (altrimenti `--generate-notes`) e carica con `--clobber` `WiiRecomp_Studio_Setup.exe` e `WiiRecomp_Studio-x86_64.AppImage` |
+| `build` | `windows-latest` | Configura (test OFF, log verboso), compila `MakeWiiGreatAgain_Studio`, verifica tag/commit, crea l'installer con Inno Setup 6.7.1, esegue smoke test di doppia installazione e disinstallazione; artifact `Make-Wii-Great-Again-Studio-Setup-Windows` e `Make-Wii-Great-Again-Studio-Windows-Exe` |
+| `appimage` | `ubuntu-latest` | Installa le dipendenze apt, configura `build-linux` con test ON, compila, esegue `ctest`, verifica che Studio sia un ELF contenente `GITHUB_SHA`, crea l'AppImage, smoke test con `xvfb-run ... --appimage-extract-and-run` e controllo di `.studio-ready`, test di `install.sh`; artifact `Make-Wii-Great-Again-Studio-AppImage` |
+| `tests` | `windows-latest` | Configura `build-tests` con test ON, compila `MakeWiiGreatAgain_Tests` ed esegue `ctest -C Release` |
+| `release-assets` | `windows-latest` | Solo per tag `v*`, dopo `build` e `appimage`: crea la release o aggiorna le note con `.github/release-notes/<tag>.md` (altrimenti `--generate-notes`) e carica con `--clobber` `MakeWiiGreatAgain_Studio_Setup.exe` e `MakeWiiGreatAgain_Studio-x86_64.AppImage` |
 
 `.github/workflows/tracking.yml` su push in `main` rigenera `TRACKING.md` da
 `anywii-tracking.json` con `python3 tools/tracking_to_md.py` e lo committa (`[skip ci]`); sulle
@@ -539,13 +539,13 @@ pull request verifica `git diff --exit-code -- TRACKING.md`.
 
 ## Comandi e uso
 
-WiiRecomp non espone API di rete né librerie pubbliche: le interfacce sono la CLI `wiirecomp`, la
-GUI WiiRecomp Studio, l'eseguibile di gioco generato e i target CMake.
+Make Wii Great Again non espone API di rete né librerie pubbliche: le interfacce sono la CLI `make-wii-great-again`, la
+GUI Make Wii Great Again Studio, l'eseguibile di gioco generato e i target CMake.
 
-### CLI wiirecomp
+### CLI make-wii-great-again
 
 ```text
-wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_file>] [--split N|auto]
+make-wii-great-again <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_file>] [--split N|auto]
 ```
 
 | Argomento | Descrizione |
@@ -563,34 +563,34 @@ wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_fi
 
 ```powershell
 # Windows (MSVC)
-.\build\Release\wiirecomp.exe "C:\giochi\game.dol"
-.\build\Release\wiirecomp.exe "C:\giochi\game.rvz" game.cpp --split auto
-.\build\Release\wiirecomp.exe "C:\giochi\game.iso" --symbols symbols.map --split 4
-.\build\Release\wiirecomp.exe "\\.\D:"
+.\build\Release\make-wii-great-again.exe "C:\giochi\game.dol"
+.\build\Release\make-wii-great-again.exe "C:\giochi\game.rvz" game.cpp --split auto
+.\build\Release\make-wii-great-again.exe "C:\giochi\game.iso" --symbols symbols.map --split 4
+.\build\Release\make-wii-great-again.exe "\\.\D:"
 ```
 
 ```bash
 # Linux
-./build-linux/Release/wiirecomp "/home/utente/giochi/game.dol"
-./build-linux/Release/wiirecomp "/home/utente/giochi/game.rvz" game.cpp --split 4
-./build-linux/Release/wiirecomp /dev/sr0
+./build-linux/Release/make-wii-great-again "/home/utente/giochi/game.dol"
+./build-linux/Release/make-wii-great-again "/home/utente/giochi/game.rvz" game.cpp --split 4
+./build-linux/Release/make-wii-great-again /dev/sr0
 ```
 
-### WiiRecomp Studio
+### Make Wii Great Again Studio
 
 **Avvio**
 
 ```powershell
 # Windows (installazione per-utente predefinita)
-& "$env:LOCALAPPDATA\Programs\WiiRecomp Studio\WiiRecomp_Studio.exe"
+& "$env:LOCALAPPDATA\Programs\Make Wii Great Again Studio\MakeWiiGreatAgain_Studio.exe"
 # con un file preselezionato
-& "$env:LOCALAPPDATA\Programs\WiiRecomp Studio\WiiRecomp_Studio.exe" "C:\giochi\game.rvz"
+& "$env:LOCALAPPDATA\Programs\Make Wii Great Again Studio\MakeWiiGreatAgain_Studio.exe" "C:\giochi\game.rvz"
 ```
 
 ```bash
 # Linux (installazione in ~/.local)
-~/.local/bin/WiiRecomp_Studio
-~/.local/bin/WiiRecomp_Studio "/home/utente/giochi/game.rvz"
+~/.local/bin/MakeWiiGreatAgain_Studio
+~/.local/bin/MakeWiiGreatAgain_Studio "/home/utente/giochi/game.rvz"
 ```
 
 **Interfaccia**
@@ -609,7 +609,7 @@ wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_fi
 
 **Pipeline di ricompilazione**
 
-1. Esegue `wiirecomp` in-process con `--split=<numero core fisici>`.
+1. Esegue `make-wii-great-again` in-process con `--split=<numero core fisici>`.
 2. Scrive `<stem>.game_path.txt` in root e in `build/Release`; per input `.dol` copia il file in
    `build/Release/<stem>.dol` (piu' l'alias legacy `boot.dol`), per le immagini disco lascia il
    percorso dell'immagine in `<stem>.game_path.txt`.
@@ -642,7 +642,7 @@ descritto in [Installazione](#installazione).
 sidecar per eseguibile `<stem>.game_path.txt` (cartella exe, poi directory corrente),
 `<stem>.dol` (cartella exe, poi directory corrente), il legacy `game_path.txt`, `boot.dol`,
 `./boot.dol`, `../boot.dol`, `../../boot.dol` e, solo su Windows, il percorso storico hardcoded
-`C:/Users/Valerio/Desktop/wiirecomp/boot.dol`.
+`C:/Users/Valerio/Desktop/make-wii-great-again/boot.dol`.
 
 **Working directory**: `config.ini`, `game_path.txt`, `boot.dol`, `nand/`, `native_runtime.log` e
 `native_screenshot.bmp` sono relativi alla directory corrente. Studio avvia il gioco dalla
@@ -735,14 +735,14 @@ I test sono C++ e vengono registrati con CTest quando `WII_BUILD_TESTS=ON` (defa
 ```powershell
 # Windows: configura, compila e esegue
 cmake -S . -B build-tests -A x64 -DWII_BUILD_TESTS=ON
-cmake --build build-tests --config Release --target WiiRecomp_Tests
+cmake --build build-tests --config Release --target MakeWiiGreatAgain_Tests
 ctest --test-dir build-tests -C Release --output-on-failure
 ```
 
 ```bash
 # Linux
 cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DWII_BUILD_TESTS=ON
-cmake --build build-linux --parallel --target WiiRecomp_Tests
+cmake --build build-linux --parallel --target MakeWiiGreatAgain_Tests
 ctest --test-dir build-linux --output-on-failure
 # singolo test:
 ctest --test-dir build-linux -R gx_runtime --output-on-failure
@@ -787,14 +787,14 @@ ctest --test-dir build-linux -R gx_runtime --output-on-failure
   compilatore.
 - **Build del gioco fallita o `Game_Native` assente** — controllare il log (`logs/compilazione-*.log`
   su Windows, pannello log su Linux). `Game_Native` esiste solo se nella root del progetto c'è un
-  `.cpp` con il marcatore in prima riga; rigenerare con Studio o `wiirecomp`. Il nome
+  `.cpp` con il marcatore in prima riga; rigenerare con Studio o `make-wii-great-again`. Il nome
   dell'eseguibile deriva dallo stem del file di input.
 - **`config.ini` ignorato** — il runtime cerca solo `config.ini`, `../config.ini`,
   `../../config.ini` (più il percorso legacy hardcoded su Windows); controllare i log
   `[CONFIG] Provo path: ...` e `[CONFIG] File configurazione aperto: ...`. Le chiavi sconosciute
   e `irSensitivity`/`stickDeadzone`/`nandDirectory`/`dataDirectory` non vengono lette.
 - **Aggiornamento Windows non disponibile** — servono rete verso `api.github.com` e `github.com`
-  e una release con l'asset `WiiRecomp_Studio_Setup.exe` che esponga `size` e `digest` SHA-256;
+  e una release con l'asset `MakeWiiGreatAgain_Studio_Setup.exe` che esponga `size` e `digest` SHA-256;
   se i metadati mancano o il download/la verifica falliscono Studio mostra un errore. Su Linux
   `Controlla aggiornamenti` apre solo la pagina della release.
 - **Problemi grafici o dump su Windows** — se D3D12 non si inizializza, il runtime ripiega su
@@ -815,8 +815,8 @@ ctest --test-dir build-linux -R gx_runtime --output-on-failure
 - **Nunchuk/Classic non riconosciuto** — il `config.ini` versionato non contiene `extension`: il
   default è `nunchuk`. Impostare `extension=none` o `extension=classic` (minuscolo) nel
   `config.ini` della working directory.
-- **`WiiRecomp_Tests` fallisce se manca Python 3** — senza Python 3 in configure
-  `test_codegen_split` non viene creato, ma `WiiRecomp_Tests` lo elenca tra le dipendenze.
+- **`MakeWiiGreatAgain_Tests` fallisce se manca Python 3** — senza Python 3 in configure
+  `test_codegen_split` non viene creato, ma `MakeWiiGreatAgain_Tests` lo elenca tra le dipendenze.
   Installare Python 3 e riconfigurare, oppure compilare i singoli target di test.
 - **AppImage non parte** — se FUSE non è disponibile usare
   `--appimage-extract-and-run`; l'AppImage è x86-64 ed è costruito su `ubuntu-latest`.
@@ -829,7 +829,7 @@ ctest --test-dir build-linux -R gx_runtime --output-on-failure
 - **Licenza**: GNU General Public License v3.0 (`LICENSE`). I contributi e i derivati sono
   distribuiti negli stessi termini.
 - **Segnalazioni**: aprire una issue sul repository
-  `https://github.com/ValerioMassimoDeCecco/wiirecomp`; per problemi di compatibilità allegare i
+  `https://github.com/ValerioMassimoDeCecco/make-wii-great-again`; per problemi di compatibilità allegare i
   dati elencati in [Limiti noti e compatibilità](#limiti-noti-e-compatibilità).
 - **Modifiche al codice**:
   1. lavorare su un branch dedicato, una modifica per pull request;
@@ -846,5 +846,5 @@ ctest --test-dir build-linux -R gx_runtime --output-on-failure
   `docs/COMPATIBILITY.md` lo stato di compatibilità, `TRACKING.md` l'avanzamento dei lavori.
   Alcune parti di `docs/` sono obsolete rispetto al codice: in caso di discrepanza vale il codice.
 
-Repository: <https://github.com/ValerioMassimoDeCecco/wiirecomp> ·
-Release: <https://github.com/ValerioMassimoDeCecco/wiirecomp/releases/latest>
+Repository: <https://github.com/ValerioMassimoDeCecco/make-wii-great-again> ·
+Release: <https://github.com/ValerioMassimoDeCecco/make-wii-great-again/releases/latest>

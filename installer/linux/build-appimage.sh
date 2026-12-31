@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
-  echo "usage: $0 <WiiRecomp_Studio> <output.AppImage>" >&2
+  echo "usage: $0 <MakeWiiGreatAgain_Studio> <output.AppImage>" >&2
   exit 2
 fi
 
@@ -78,8 +78,8 @@ mkdir -p "$appdir/usr/bin" \
   "$appdir/usr/plugins/platforms" \
   "$appdir/usr/plugins/tls" \
   "$appdir/usr/plugins/xcbglintegrations"
-cp "$exe" "$appdir/usr/bin/WiiRecomp_Studio"
-chmod +x "$appdir/usr/bin/WiiRecomp_Studio"
+cp "$exe" "$appdir/usr/bin/MakeWiiGreatAgain_Studio"
+chmod +x "$appdir/usr/bin/MakeWiiGreatAgain_Studio"
 cp "$qt_plugins/platforms/libqxcb.so" "$appdir/usr/plugins/platforms/"
 if [ -f "$qt_plugins/tls/libqopensslbackend.so" ]; then
   cp "$qt_plugins/tls/libqopensslbackend.so" "$appdir/usr/plugins/tls/"
@@ -91,13 +91,13 @@ cp "$qt_plugins"/xcbglintegrations/libqxcb-*.so "$appdir/usr/plugins/xcbglintegr
   printf '  <image width="256" height="256" preserveAspectRatio="xMidYMid meet" href="data:image/jpeg;base64,'
   base64 -w0 "$repo_root/assets/logo.jpeg"
   printf '"/>\n</svg>\n'
-} > "$work/wii-recomp-studio.svg"
+} > "$work/make-wii-great-again-studio.svg"
 
 deploy_args=(
   --appdir "$appdir"
-  --executable "$appdir/usr/bin/WiiRecomp_Studio"
-  --desktop-file "$script_dir/wii-recomp-studio.desktop"
-  --icon-file "$work/wii-recomp-studio.svg"
+  --executable "$appdir/usr/bin/MakeWiiGreatAgain_Studio"
+  --desktop-file "$script_dir/make-wii-great-again-studio.desktop"
+  --icon-file "$work/make-wii-great-again-studio.svg"
   --custom-apprun "$script_dir/AppRun"
 )
 for plugin in "$appdir/usr/plugins/platforms/libqxcb.so" \

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Rebuild the embedded uber smoke pixel shaders (specialized HLSL source and
-DirectX 12 DXIL blobs) from smoke.slang with the WiiRecomp shader patches, and
+DirectX 12 DXIL blobs) from smoke.slang with the Make Wii Great Again shader patches, and
 update include/gx_d3d12_shaders_data.hpp.
 
 Usage:

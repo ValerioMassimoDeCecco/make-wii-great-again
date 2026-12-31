@@ -42,7 +42,7 @@ endif()
 if(DEFINED ENV{GITHUB_SHA} AND NOT "$ENV{GITHUB_SHA}" STREQUAL "")
     set(WII_BUILD_COMMIT "$ENV{GITHUB_SHA}")
 endif()
-message(STATUS "WiiRecomp build commit: ${WII_BUILD_COMMIT}")
+message(STATUS "Make Wii Great Again build commit: ${WII_BUILD_COMMIT}")
 add_compile_definitions(WII_BUILD_COMMIT=${WII_BUILD_COMMIT})
 
 if(WIN32)
@@ -67,17 +67,17 @@ else()
 endif()
 
 # 1. Tool CLI di Ricompilazione Statica AOT (eseguibile da sviluppatore)
-add_executable(wiirecomp
+add_executable(make-wii-great-again
     src/recompiler/main.cpp
     src/recompiler/cli_main.cpp
 )
 if(WIN32)
-    target_link_libraries(wiirecomp PRIVATE bcrypt)
+    target_link_libraries(make-wii-great-again PRIVATE bcrypt)
 else()
-    target_link_libraries(wiirecomp PRIVATE ${WII_CRYPTO} Threads::Threads)
+    target_link_libraries(make-wii-great-again PRIVATE ${WII_CRYPTO} Threads::Threads)
 endif()
 if(MSVC)
-    target_compile_options(wiirecomp PRIVATE /MP)
+    target_compile_options(make-wii-great-again PRIVATE /MP)
 endif()
 
 # 2. Libreria Runtime Nativo (Windows Win32/D3D12, Linux SDL2)
@@ -90,7 +90,7 @@ else()
 endif()
 
 # 3. Target del Gioco Finale Nativo (Windows Win32 / DirectX 12)
-# I sorgenti generati da wiirecomp (file principale/parti/header condiviso) vengono
+# I sorgenti generati da make-wii-great-again (file principale/parti/header condiviso) vengono
 # riconosciuti dal marcatore in prima riga: il nome dell'eseguibile deriva dallo stem
 # del file principale, cioe' dall'input ricompilato.
 set(WII_GAME_MAIN_SOURCE "")
@@ -98,8 +98,8 @@ set(WII_GAME_GENERATED_SOURCES "")
 file(GLOB _wii_root_cpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 foreach(_f ${_wii_root_cpp})
     file(READ "${_f}" _head LIMIT 256)
-    string(FIND "${_head}" "Wii Universal AOT Recompiler (file principale)" _main_pos)
-    string(FIND "${_head}" "Wii Universal AOT Recompiler (file parte)" _part_pos)
+    string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (file principale)" _main_pos)
+    string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (file parte)" _part_pos)
     if(NOT _main_pos EQUAL -1)
         set(WII_GAME_MAIN_SOURCE "${_f}")
         list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
@@ -139,7 +139,7 @@ if(WII_GAME_MAIN_SOURCE)
     file(GLOB _wii_root_hpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp")
     foreach(_f ${_wii_root_hpp})
         file(READ "${_f}" _head LIMIT 256)
-        string(FIND "${_head}" "Wii Universal AOT Recompiler (header condiviso)" _shared_pos)
+        string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (header condiviso)" _shared_pos)
         if(NOT _shared_pos EQUAL -1)
             set(WII_GAME_SHARED_HEADER "${_f}")
         endif()
@@ -179,13 +179,13 @@ endif()
 # 4. Interfaccia Grafica della Ricompilazione Statica (Studio)
 # Include lo stesso motore del CLI: un solo eseguibile fa da GUI e da ricompilatore.
 if(WIN32)
-    add_executable(WiiRecomp_Studio WIN32
+    add_executable(MakeWiiGreatAgain_Studio WIN32
         src/gui/main_gui.cpp
         src/recompiler/main.cpp
     )
     if(MSVC)
-        target_compile_options(WiiRecomp_Studio PRIVATE /MP /bigobj)
-        set_property(TARGET WiiRecomp_Studio PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(MakeWiiGreatAgain_Studio PRIVATE /MP /bigobj)
+        set_property(TARGET MakeWiiGreatAgain_Studio PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     endif()
     # Incorpora i sorgenti del runtime nativo come risorse RCDATA numeriche (gli ID
     # stringa vengono uniti da windres): la risorsa 1 e' un manifesto con i percorsi
@@ -210,19 +210,19 @@ if(WIN32)
     # windres non traccia i payload RCDATA: senza OBJECT_DEPENDS l'exe Studio resta
     # con le sorgenti runtime incorporate vecchie quando un header cambia.
     set_source_files_properties("${_wii_rc}" PROPERTIES OBJECT_DEPENDS "${WII_RUNTIME_HEADERS}")
-    target_sources(WiiRecomp_Studio PRIVATE "${_wii_rc}")
+    target_sources(MakeWiiGreatAgain_Studio PRIVATE "${_wii_rc}")
 
     # Icona dell'eseguibile (logo), usata anche dall'installer Inno.
     set(_wii_studio_icon "${CMAKE_CURRENT_SOURCE_DIR}/installer/studio.ico")
     set(_wii_studio_icon_rc "${CMAKE_CURRENT_BINARY_DIR}/studio_icon.rc")
     file(WRITE "${_wii_studio_icon_rc}" "1 ICON \"${_wii_studio_icon}\"\n")
-    target_sources(WiiRecomp_Studio PRIVATE "${_wii_studio_icon_rc}")
+    target_sources(MakeWiiGreatAgain_Studio PRIVATE "${_wii_studio_icon_rc}")
 
     # MinGW ignora il #pragma comment(linker, "/manifestdependency:...") in
     # main_gui.cpp: senza un manifesto risorsa comctl32 resta alla v5, che non
     # esporta TaskDialogIndirect, e l'exe non parte ("punto di ingresso mancante").
     if(NOT MSVC)
-        set(_wii_studio_manifest "${CMAKE_CURRENT_BINARY_DIR}/WiiRecomp_Studio.manifest")
+        set(_wii_studio_manifest "${CMAKE_CURRENT_BINARY_DIR}/MakeWiiGreatAgain_Studio.manifest")
         file(WRITE "${_wii_studio_manifest}" "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
             "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\n"
             "  <dependency>\n"
@@ -233,10 +233,10 @@ if(WIN32)
             "</assembly>\n")
         set(_wii_studio_manifest_rc "${CMAKE_CURRENT_BINARY_DIR}/studio_manifest.rc")
         file(WRITE "${_wii_studio_manifest_rc}" "1 24 \"${_wii_studio_manifest}\"\n")
-        target_sources(WiiRecomp_Studio PRIVATE "${_wii_studio_manifest_rc}")
+        target_sources(MakeWiiGreatAgain_Studio PRIVATE "${_wii_studio_manifest_rc}")
     endif()
 
-    target_link_libraries(WiiRecomp_Studio PRIVATE
+    target_link_libraries(MakeWiiGreatAgain_Studio PRIVATE
         bcrypt
         comctl32
         comdlg32
@@ -247,18 +247,18 @@ if(WIN32)
 else()
     find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
     file(GLOB WII_RUNTIME_HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp")
-    add_executable(WiiRecomp_Studio
+    add_executable(MakeWiiGreatAgain_Studio
         src/gui/main_gui_qt.cpp
         src/recompiler/main.cpp
     )
     # Incorpora i sorgenti del runtime nel binario come risorse Qt: senza la
     # cartella del repo la GUI li estrae nel workspace utente e compila li'.
-    qt_add_resources(WiiRecomp_Studio "embedded_runtime"
+    qt_add_resources(MakeWiiGreatAgain_Studio "embedded_runtime"
         PREFIX "/"
         BASE "${CMAKE_CURRENT_SOURCE_DIR}"
         FILES ${WII_RUNTIME_HEADERS} "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/native_main_linux.cpp"
     )
-    target_link_libraries(WiiRecomp_Studio PRIVATE
+    target_link_libraries(MakeWiiGreatAgain_Studio PRIVATE
         Qt6::Widgets
         Qt6::Network
         ${WII_CRYPTO}
@@ -446,13 +446,13 @@ if(WII_BUILD_TESTS)
     endif()
 
     # Target complessivo per CI: compila tutti i test di regressione senza Studio.
-    add_custom_target(WiiRecomp_Tests DEPENDS
+    add_custom_target(MakeWiiGreatAgain_Tests DEPENDS
         test_build_log test_studio_version test_rel_loader test_wiimote_feedback
         test_asset_formats test_system_ios test_input_script test_audio_ax test_gx_visual test_gx_runtime
         test_libogc_resolver test_ppc_compat test_runtime_fixes test_lifter_diagnostics test_lift_cache
         test_disc_reader rel_runtime_compile_check test_codegen_split
     )
     if(WIN32)
-        add_dependencies(WiiRecomp_Tests test_gx_d3d12 test_gx_d3d12_gpu test_gx_d3d12_renderer)
+        add_dependencies(MakeWiiGreatAgain_Tests test_gx_d3d12 test_gx_d3d12_gpu test_gx_d3d12_renderer)
     endif()
 endif()

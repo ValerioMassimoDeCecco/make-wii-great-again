@@ -85,7 +85,7 @@ def main():
     for m in re.finditer(r"/\* 0x([0-9A-Fa-f]{8}): 0x([0-9A-Fa-f]{8}) \*/", src):
         words[int(m.group(1), 16)] = int(m.group(2), 16)
     if not words:
-        sys.exit("Nessuna istruzione trovata: il file non e' un output di wiirecomp?")
+        sys.exit("Nessuna istruzione trovata: il file non e' un output di make-wii-great-again?")
     addrs = sorted(words)
 
     def sig(addr, n):

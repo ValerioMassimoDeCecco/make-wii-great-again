@@ -2,7 +2,7 @@
 // Derived from GPL-3.0-or-later D3D12 renderer sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74):
 // gx_*.{h,cpp}, render_scale.h, native_viewport.h, decal_bias.h,
 // copy_scale.h, render_pixels.h. See LICENSE.
-// Trimmed for WiiRecomp: header-only, std::allocator instead of PoolAllocator,
+// Trimmed for Make Wii Great Again: header-only, std::allocator instead of PoolAllocator,
 // no mesh cache/scene prompts/overlay/RT machinery.
 #include <algorithm>
 #include <array>
@@ -67,7 +67,7 @@ struct TextureError : std::runtime_error {
 };
 struct TextureDesc { uint32_t width=0, height=0; TextureFormat format=TextureFormat::rgba8; uint8_t levels=1; };
 struct TextureLevel { uint32_t width, height; std::vector<uint8_t> rgba; };
-// WiiRecomp extension: extra channels cover the remaining GX EFB copy formats
+// Make Wii Great Again extension: extra channels cover the remaining GX EFB copy formats
 // (the reference renderer only emits rgba, alpha_intensity and rgb565).
 enum class TextureChannels : uint8_t {
     rgba, alpha_intensity, rgb565,
@@ -352,7 +352,7 @@ inline size_t encoded_draw_size(const State& state,uint8_t primitive,uint8_t vat
     }
     if (!valid) throw Error(ErrorCode::primitive,callsite,primitive,count);
     if (vat>=8) throw Error(ErrorCode::layout,callsite,8,vat);
-    // WiiRecomp port adaptation: retail GX FIFOs may omit POS/color0 descriptors (hardware
+    // Make Wii Great Again port adaptation: retail GX FIFOs may omit POS/color0 descriptors (hardware
     // supplies the default white vertex color); decode_vertices leaves Vertex::color[0] white.
     size_t vertex_size=0;
     for (size_t a=0;a<state.descriptors.size();++a) {

@@ -1,8 +1,8 @@
-[MAIN] Avvio Wii Native Windows Runtime (WiiRecomp)...
+[MAIN] Avvio Wii Native Windows Runtime (Make Wii Great Again)...
 [CONFIG] Caricata configurazione: 1920x1080 ext=nunchuk
 [D3D12] Pipeline DirectX 12 inizializzata con successo (1904x1041)
 [NATIVE] Avvio del thread CPU ricompilata...
-[DOL] Caricato (C:\Users\Valerio\Desktop\wiirecomp\boot1.dol): 2 sezioni, EntryPoint: 0x80003F00
+[DOL] Caricato (C:\Users\Valerio\Desktop\make-wii-great-again\boot1.dol): 2 sezioni, EntryPoint: 0x80003F00
 [RUNTIME] Caricato DOL in memoria... mem1=0000015E07295040
 [RUNTIME] Copia sezione @ 0x80003F00 (size: 276704)
 [RUNTIME] Copia sezione @ 0x800477E0 (size: 181248)

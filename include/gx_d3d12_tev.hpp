@@ -1,7 +1,7 @@
 #pragma once
 // Derived from GPL-3.0-or-later D3D12 renderer sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74).
 // Native TEV shader compilation; see LICENSE.
-// Trimmed for WiiRecomp: one variant (scene-less DirectX packets), embedded HLSL
+// Trimmed for Make Wii Great Again: one variant (scene-less DirectX packets), embedded HLSL
 // from gx_d3d12_shaders_data.hpp, in-memory shader cache only.
 #ifndef NOMINMAX
 #define NOMINMAX

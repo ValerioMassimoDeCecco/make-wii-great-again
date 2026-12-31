@@ -1,10 +1,10 @@
-# D3D12 renderer GPU port in WiiRecomp — stato e cronologia (29/12/2026)
+# D3D12 renderer GPU port in Make Wii Great Again — stato e cronologia (29/12/2026)
 
 ## Obiettivo
-Far girare "Need for Speed - Undercover (Europe) (Es,It).rvz" in WiiRecomp senza crash, con parità funzionale (audio/input/ecc.) e parità visiva 1:1 con Wii, integrando il GPU di `upstream D3D12 renderer reference` (port nativo D3D12, commit `d5b1cc6dd7b72499a075814f61c52c39cec92f74`, GPL-3.0) nel runtime WiiRecomp. Il port riusa/adatta l'originale (nessun renderer parallelo); `upstream D3D12 renderer reference` resta pulito a `d5b1cc6`. Documenti RVZ autoritativi in `C:\Users\Valerio\Downloads\files` (`rvz-docs-per-agente`, `RVZ_IMPLEMENTATION.md`).
+Far girare "Need for Speed - Undercover (Europe) (Es,It).rvz" in Make Wii Great Again senza crash, con parità funzionale (audio/input/ecc.) e parità visiva 1:1 con Wii, integrando il GPU di `upstream D3D12 renderer reference` (port nativo D3D12, commit `d5b1cc6dd7b72499a075814f61c52c39cec92f74`, GPL-3.0) nel runtime Make Wii Great Again. Il port riusa/adatta l'originale (nessun renderer parallelo); `upstream D3D12 renderer reference` resta pulito a `d5b1cc6`. Documenti RVZ autoritativi in `C:\Users\Valerio\Downloads\files` (`rvz-docs-per-agente`, `RVZ_IMPLEMENTATION.md`).
 
 ## Repo, build, test
-- WiiRecomp: `C:\Users\Valerio\Desktop\wiirecomp` (git presente, modifiche non committate). Toolchain: CMake Release + LLVM-MinGW clang++ (Ninja).
+- Make Wii Great Again: `C:\Users\Valerio\Desktop\make-wii-great-again` (git presente, modifiche non committate). Toolchain: CMake Release + LLVM-MinGW clang++ (Ninja).
 - Release 0.5.0: rimossi tutti i riferimenti ai nomi legacy da contenuti e nomi file; sorgenti generati e eseguibile derivano lo stem dall'input (helper `RecompilerOutputStem` in `include/recompiler_api.hpp`); pulizia dei sorgenti generati precedenti tramite marcatore in prima riga; CMake (root e template Studio Win/Qt) riconosce i file dal marcatore e imposta `OUTPUT_NAME` allo stem del file principale (target resta `Game_Native`).
 - Build runtime: `cmake --build build --config Release --target Game_Native -j 16` (`include/gx_fifo.hpp` e' nel PCH: modifica = rebuild ~176 s).
 - Build test: `cmake --build build --config Release --target test_gx_d3d12_renderer -j 16`, eseguibile `build\Release\test_gx_d3d12_renderer.exe`.
@@ -17,7 +17,7 @@ Far girare "Need for Speed - Undercover (Europe) (Es,It).rvz" in WiiRecomp senza
   - Run fresca adattiva `run_si14` (senza NAND, driver corretto): superata; cronologia successiva in "Sessione 2026-12-29 (seguito)" sotto.
   - Fix NaN-projection (`gx_d3d12_bridge.hpp` `buildDraw`): i draw con matrice di proiezione non finita (quad 2D con NaN emessi dall'overlay HOME) vengono saltati in silenzio e contati in `skippedPrimitives` (l'hardware li clippa). Non e' un bug di emulazione: niente fast-math, x86/PPC IEEE identici; l'overlay HOME si disegna correttamente. Aggiunti 2 controlli in `test_gx_d3d12_renderer` (`testBridgeHooks`): 291 controlli.
   - Run storiche: `run_si4` (240 s, `input_si4.txt`): exit 0, `draws=15516997 ... presents=4153 ... drawErr=0 copyErr=0 palErr=0`, splash → dialogo 1 → dialogo 2 → "Salvataggio. Non toccare..." → tastiera "INSERISCI NOME". `run_si3` (200 s, script esaurito a ~32 s): exit 0, `draws=4993965 ... presents=8526 ...`, "Premi A" → nero → video attract a blocchi → splash → "Premi A".
-- Run NFS (workdir temporaneo): env `WII_GAME_PATH='D:\Wii\Need for Speed - Undercover (Europe) (Es,It).rvz'`, `WII_GX_BACKEND=d3d12|cpu`, `WII_EXIT_MS=...`, `WII_INPUT_SCRIPT='C:\Users\Valerio\Desktop\wiirecomp\tools\scratch\input_lateA.txt'`, `WII_SCREENSHOT_DIR=<workdir>` (in `d3d12` 1904x1041; in CPU 640x480), `WII_RENDER_SCALE` (default 1.0), `UC_DX_SPEC_SYNC=1` (PS TEV compilata in modo bloccante). Log: `native_runtime.log`.
+- Run NFS (workdir temporaneo): env `WII_GAME_PATH='D:\Wii\Need for Speed - Undercover (Europe) (Es,It).rvz'`, `WII_GX_BACKEND=d3d12|cpu`, `WII_EXIT_MS=...`, `WII_INPUT_SCRIPT='C:\Users\Valerio\Desktop\make-wii-great-again\tools\scratch\input_lateA.txt'`, `WII_SCREENSHOT_DIR=<workdir>` (in `d3d12` 1904x1041; in CPU 640x480), `WII_RENDER_SCALE` (default 1.0), `UC_DX_SPEC_SYNC=1` (PS TEV compilata in modo bloccante). Log: `native_runtime.log`.
 
 ## Architettura del port (header-only, GPL-3.0, commit D3D12 renderer citato in testa)
 - `include/gx_d3d12_types.hpp`: data model portato (texture, trasformazioni, decodifica vertici/indici, `Shared<T>` COW, `DrawUniform`, `copy_scale_words`, viewport/scala).
@@ -34,7 +34,7 @@ Far girare "Need for Speed - Undercover (Europe) (Es,It).rvz" in WiiRecomp senza
   `{ ctx->lr = pc+4; uint32_t target = ctx->ctr & ~3u; g_Memory.DispatchIndirectBranch(ctx, target); [if (g_Memory.ShouldUnwindRfi(ctx)) return;] }`.
   `bctr`/`bcctr` (`lk=0`) mantengono il fast-path `switch (target)` su `internalLabels`.
 - Test di regressione: `tests/test_lifter_diagnostics.cpp` (controlli su `bctrl`/`bcctrl` e sul percorso `bctr`).
-- Rigenerazione: `cmake --build build --config Release --target wiirecomp` → `.\build\Release\wiirecomp.exe <nfs_analysis>\main.dol --split auto` (output di default `<stem>.cpp` nella cwd) → `cmake --build build --config Release --target Game_Native`. Prodotte 86 TU `<stem>_N.cpp` + `<stem>_shared.hpp` + `<stem>.cpp` (output non tracciato); verifica: 0 `[T]`, 14206 `switch (target)` (solo percorso `bctr`).
+- Rigenerazione: `cmake --build build --config Release --target make-wii-great-again` → `.\build\Release\make-wii-great-again.exe <nfs_analysis>\main.dol --split auto` (output di default `<stem>.cpp` nella cwd) → `cmake --build build --config Release --target Game_Native`. Prodotte 86 TU `<stem>_N.cpp` + `<stem>_shared.hpp` + `<stem>.cpp` (output non tracciato); verifica: 0 `[T]`, 14206 `switch (target)` (solo percorso `bctr`).
 
 ## Fix shader riproducibili (`tools/gx_shaders/`)
 Fonti: `upstream D3D12 renderer reference\renderer\shaders\{smoke,tev,gbuffer}.slang`; patch applicate con `git apply` su copia temporanea; slangc 1.4.363.0 (`C:\VulkanSDK\1.4.363.0\Bin\slangc.exe`).
@@ -59,12 +59,12 @@ Fonti: `upstream D3D12 renderer reference\renderer\shaders\{smoke,tev,gbuffer}.s
    - Nota D3DCompile: la PS specializzata e' compilata a runtime da `kSmokeSpecHlsl` via D3DCompile (fxc) perche' i blob Slang DXIL non sono combinabili con VS DXBC in un PSO; `TevShaders::prelude(words)` inietta `static const uint uc_tev[67]={...}; #define UC_TEV(i) uc_tev[i]`.
 3. **Copia EFB — formato pixel BP 0x43 (port bug)** (in `gx_d3d12_renderer.hpp` blit esteso + `gx_d3d12_bridge.hpp` `submitCopy`)
    - Causa del fringe verde sul paraurti (LUT applicata su alpha sbagliata): la copia EFB ignorava il pixel format di `BP 0x43` (`0=RGB8_Z24`, `1=RGBA6_Z24`), come in Dolphin `TextureConversionShader.cpp`: RGB8_Z24 forza alpha=1, RGBA6_Z24 quantizza tutti i canali a 6 bit con `(v & 0xFC) | (v >> 6)`.
-   - Fix: il bridge imposta `kCopyFlagEfb` e, se `(bp_[0x43] & 7) == 1`, anche `kCopyFlagAlpha`; la PS del blit esteso applica quantizzazione RGBA6 o alpha=255 e poi la conversione canale; `blit()` usa il percorso esteso quando `channels > 2 || (channels != 2 && (flags & kCopyFlagEfb))`; i mip delle copie estese sono copie RGBA piene (`mip_channels = channels > 2 ? 0 : channels`, flags 0). Estensione WiiRecomp oltre D3D12 renderer (che emetteva solo rgba/alpha_intensity/rgb565).
+   - Fix: il bridge imposta `kCopyFlagEfb` e, se `(bp_[0x43] & 7) == 1`, anche `kCopyFlagAlpha`; la PS del blit esteso applica quantizzazione RGBA6 o alpha=255 e poi la conversione canale; `blit()` usa il percorso esteso quando `channels > 2 || (channels != 2 && (flags & kCopyFlagEfb))`; i mip delle copie estese sono copie RGBA piene (`mip_channels = channels > 2 ? 0 : channels`, flags 0). Estensione Make Wii Great Again oltre D3D12 renderer (che emetteva solo rgba/alpha_intensity/rgb565).
    - Verifica run `run_fix3`: BL raw alpha-0 → pixel verdi da LUT 1444→0, verdi forti post-LUT 373→0, nuovi verdastri 0; log copie canali `0:25118, 4:11755, 7:2697, 2:1084`. Verifica automatica: `gx_d3d12_renderer` scenari 1..6 (sotto).
    - La PS del blit esteso e' in `D3D12Renderer::initialize` (HLSL inline `native_blit_extended.hlsl`, VS+PS compilati con D3DCompile).
 
 ## Test (`tests/test_gx_d3d12_renderer.cpp`, registrato in CMake come `gx_d3d12_renderer`)
-Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`, `add_test(NAME gx_d3d12_renderer ...)`, `SKIP_RETURN_CODE 77`; aggiunto a `WiiRecomp_Tests`.
+Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`, `add_test(NAME gx_d3d12_renderer ...)`, `SKIP_RETURN_CODE 77`; aggiunto a `MakeWiiGreatAgain_Tests`.
 - Parte 1: `testTextures()` (formati, palette, CMPR, errori), `testTransforms()` (proiezione, matrici, palette, `gpu_vertex`, `mesh_vertex`, viewport).
 - Parte 2: `testDecodeVertices()` (diretti/indicizzati index8/index16, attributi 9..20, errori `array_bounds`/`truncated`), `testIndicesAndCopyScale()`, `testShaderData()` (hex blob `44584243`, lunghezze, `kSmokeSpecHlsl` 50527 B con `UC_TEV(`, senza `dcl_indexrange`/`v[`, prelude esatto, `TevShaders` blocking compila variante 0 con cache hit).
 - Parte 3: `testBridgeHooks()` (hook diretti con renderer non inizializzato: draw, primitiva non supportata, troncato, alias quad, errori copia EFB/depth, maschera `BP 0xFE`).
@@ -187,7 +187,7 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 
 ## Licenza e attribuzione
 - `LICENSE.reference-d3d12` (GPL-3.0) copiato in root; ogni header portato cita il commit D3D12 renderer `d5b1cc6dd7b72499a075814f61c52c39cec92f74` e il file originale.
-- WiiRecomp non ha ancora una licenza scelta: decidere la compatibilita' (GPL-3.0) prima di distribuire.
+- Make Wii Great Again non ha ancora una licenza scelta: decidere la compatibilita' (GPL-3.0) prima di distribuire.
 
 ## File utili
 - Header portati: `include/gx_d3d12_types.hpp`, `include/gx_d3d12_tev.hpp`, `include/gx_d3d12_shaders_data.hpp`, `include/gx_d3d12_renderer.hpp`, `include/gx_d3d12_bridge.hpp`; RVZ: `include/rvz_reader.hpp` (integrato in `DiscImageReader`), CPU/FP: `include/ppc_fpu.hpp`.
@@ -206,7 +206,7 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - Sintomo: `Ricompila in EXE` da Studio falliva su MinGW con `undefined reference to '__imp__SetupDiDestroyDeviceInfoList'` da `InputManager::StartDualSenseReader`.
 - Causa: il template CMake embedded in `src/gui/main_gui.cpp` (`WriteWorkspaceCMakeLists`) linkava `d3d12 dxgi d3dcompiler ${WII_XAUDIO2} ${WII_XINPUT} bcrypt winmm` ma mancava `hid setupapi` rispetto al `CMakeLists.txt` root; inoltre `PrepareStudioWorkspace` con `.studio-ready` valido non riscriveva `CMakeLists.txt`, quindi i workspace gia' estratti restavano col template vecchio.
 - Fix: aggiunti `hid setupapi` al `target_link_libraries(Game_Native ...)` del template; `PrepareStudioWorkspace` quando il commit combacia chiama comunque `WriteWorkspaceCMakeLists(ws)`. Il template Qt Linux (`main_gui_qt.cpp`) era gia' coerente e non e' stato toccato.
-- Verifica: workspace test `%TEMP%\opencode\ws_link_test` con `include/*.hpp`, `src/runtime/native_main.cpp`, template estratto e stub con marcatore `file principale` + `WiiPort::g_GameContext`: `cmake --build ... --target Game_Native` linka pulito (`Release/stub.exe`, 6008915 B) con `-ld3d12 -ldxgi -ld3dcompiler -lxaudio2_8 -lxinput1_4 -lbcrypt -lwinmm -lhid -lsetupapi`. `WiiRecomp_Studio` compila `main_gui.cpp` con MinGW; il link MinGW fallisce per `rsrc merge failure: multiple non-default manifests` (limitazione risorse MinGW preesistente; release ufficiale MSVC).
+- Verifica: workspace test `%TEMP%\opencode\ws_link_test` con `include/*.hpp`, `src/runtime/native_main.cpp`, template estratto e stub con marcatore `file principale` + `WiiPort::g_GameContext`: `cmake --build ... --target Game_Native` linka pulito (`Release/stub.exe`, 6008915 B) con `-ld3d12 -ldxgi -ld3dcompiler -lxaudio2_8 -lxinput1_4 -lbcrypt -lwinmm -lhid -lsetupapi`. `MakeWiiGreatAgain_Studio` compila `main_gui.cpp` con MinGW; il link MinGW fallisce per `rsrc merge failure: multiple non-default manifests` (limitazione risorse MinGW preesistente; release ufficiale MSVC).
 - Nota ambiente: toolchain LLVM-MinGW usata nelle sessioni precedenti non e' piu' presente; PATH attuale usa WinLibs MinGW-w64 POSIX UCRT g++ 16.2.0 + Ninja + CMake. `build/` locale ha cache stale su LLVM-MinGW: usare dir temporanea o riconfigurare.
 
 ### README bilingue (commit `ce8870f`, `2d3749e`, `5e2dd60`)
@@ -216,7 +216,7 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - `src/gui/studio_version.hpp`: `kStudioVersion = "0.5.1"` (la CI rifiuta tag diversi da `v<kStudioVersion>` e accetta solo `d.d.d`; `v0.5.0` esisteva gia', quindi hotfix come nuova patch).
 - `.github/release-notes/v0.5.1.md`: note hotfix (fix link `hid setupapi`, rewrite template workspace, README bilingue).
 - README aggiornati a `0.5.1` nella sezione procedura di release.
-- Push `main` (`29cc69c..b71648e`) + tag annotato `v0.5.1`; workflow `windows-build.yml` su tag esegue `build`, `appimage`, `release-assets` (pubblica `WiiRecomp_Studio_Setup.exe` e `WiiRecomp_Studio-x86_64.AppImage`).
+- Push `main` (`29cc69c..b71648e`) + tag annotato `v0.5.1`; workflow `windows-build.yml` su tag esegue `build`, `appimage`, `release-assets` (pubblica `MakeWiiGreatAgain_Studio_Setup.exe` e `MakeWiiGreatAgain_Studio-x86_64.AppImage`).
 - Non verificato: esito CI/release (nessun `gh` autenticato in locale) e smoke test reale di ricompilazione con l'installer MSVC 0.5.1.
 
 ## Sessione 2026-12-30 (fix runtime): crash bootstrap MinGW GCC 16.2 e release 0.5.2
@@ -234,8 +234,8 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 
 ### Verifica
 - Patch diretto del main cpp NFS workspace + rebuild Ninja con g++ 16.2.0: `RunRecompiledBootstrap` [0x3fae20,0x3fae6a) frameReg=RBP/offset=0, alloc 0x20, nessun salvataggio XMM; `StartRecompiledGame` frameReg=0; run `WII_EXIT_MS=8000` exit 0, log 48797 B con present e chiusura pulita (`[MAIN] Chiusura completata con successo.`).
-- Build CLI `wiirecomp` + `test_codegen_split` in dir temp con g++ 16.2: build OK, `ALL CODEGEN SPLIT TESTS PASSED`.
-- Rigenerazione NFS con `wiirecomp.exe <rvz> <out.cpp> --split 8`: 86 TU, 1.1 s, exit 0; sezione bootstrap generata identica byte-per-byte al patch testato.
+- Build CLI `make-wii-great-again` + `test_codegen_split` in dir temp con g++ 16.2: build OK, `ALL CODEGEN SPLIT TESTS PASSED`.
+- Rigenerazione NFS con `make-wii-great-again.exe <rvz> <out.cpp> --split 8`: 86 TU, 1.1 s, exit 0; sezione bootstrap generata identica byte-per-byte al patch testato.
 - Non verificato: compilazione MSVC/CI della release 0.5.2 e run exe installato da installer.
 
 ### Release 0.5.2 (commit `93102c1`, tag `v0.5.2`)
@@ -243,7 +243,7 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - Push `main` (`f65fa50..93102c1`) + tag annotato `v0.5.2` (spostato sul commit rebasato dopo `f65fa50 docs: rimuovi CONTESTO.md`; `CONTESTO.md` non ricreato).
 
 ### Prossimo passo
-- Controllare run GitHub Actions del tag `v0.5.2` e presenza asset in Releases (`WiiRecomp_Studio_Setup.exe`, `WiiRecomp_Studio-x86_64.AppImage`); provare `Ricompila in EXE` con Studio 0.5.2 e MinGW su NFS.
+- Controllare run GitHub Actions del tag `v0.5.2` e presenza asset in Releases (`MakeWiiGreatAgain_Studio_Setup.exe`, `MakeWiiGreatAgain_Studio-x86_64.AppImage`); provare `Ricompila in EXE` con Studio 0.5.2 e MinGW su NFS.
 
 ## Sessione 2026-12-31 (issue #16): schermo bianco cube.dol e path giochi
 
@@ -259,16 +259,16 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - `src/runtime/native_main.cpp`: branch D3D12 main loop presenta raw XFB solo se `!gxUsed()` e `(xfbChanged || refreshDue)`; log stats con `raw=%llu`.
 - `include/wii_runtime.hpp`: sidecar `<stem>.game_path.txt` (exeDir poi CWD), `<stem>.dol`, poi legacy `game_path.txt`/`boot.dol`; default/read VI.
 - GUI (`main_gui.cpp`, `main_gui_qt.cpp`): scrive `<stem>.game_path.txt` in root e `build/Release`, copia `.dol` in `build/Release/<stem>.dol` + alias `boot.dol`; commento in `src/recompiler/main.cpp`.
-- Test: `tests/test_runtime_fixes.cpp` (CMake target `test_runtime_fixes`, in `WiiRecomp_Tests`); check `gxUsed`/`presentRawXfb` in `tests/test_gx_d3d12_renderer.cpp`.
+- Test: `tests/test_runtime_fixes.cpp` (CMake target `test_runtime_fixes`, in `MakeWiiGreatAgain_Tests`); check `gxUsed`/`presentRawXfb` in `tests/test_gx_d3d12_renderer.cpp`.
 
 ### Verifica
 - `cube_ws` (copia header aggiornati + `native_main.cpp`): `cube.exe` run `WII_EXIT_MS=8000`, `EXIT=0`; log `[VI] XFB (registro VI) = 0x000B8E20`, `[LOOP] Primo frame guest presentato (D3D12 serial=1)`, stats finale `draws=0 ... presents=0 raw=424 ... | gpu presents=424 ... validation=0`; screenshot 1904x1041 nero con cubo/parallelogramma viola (non bianco).
 - `test_runtime_fixes`: `ALL RUNTIME FIXES TESTS PASSED`.
 - `test_studio_version`, `test_gx_d3d12`, `test_gx_d3d12_gpu`, `test_codegen_split` (con argomenti CTest): PASS/EXIT=0.
 - `test_gx_d3d12_renderer`: passano i nuovi check; fallisce solo il preesistente `attr11 colore 6` (L594) anche su HEAD pulito compilato con WinLibs GCC 16.2 (verificato via `git archive HEAD`); `gx::State s;` in quel TU azzera `formats` pur con `Format` default a components=3/type=4. Non causato da queste modifiche; CI Windows usa MSVC.
-- `wiirecomp` CLI e object `main_gui.cpp` ricompilati con WinLibs GCC 16.2 (`EXIT=0`).
-- Run NFS Undercover end-to-end (`nfs_ws`, rigenerato con `wiirecomp.exe` attuale, 86 TU, `NeedForSpeed.exe` 234874601 B): `WII_EXIT_MS=12000`, `EXIT=0`; `LoadDol` carica dal sidecar `NeedForSpeed.game_path.txt` l'RVZ `D:\Wii\Need for Speed - Undercover (Europe) (Es,It).rvz` (`game_path.txt` assente); stats finale `draws=10458 verts=167124 ... presents=315 raw=0 copies=624 texDecodes=20 ... validation=0`, `gpu presents=315`, chiusura pulita `[MAIN] Chiusura completata con successo.`; screenshot 1904x1041 non bianco (white 2.6% campioni). Gating `gxUsed_` verificato: raw resta 0 con GX attivo.
-- CI GitHub: run `Windows and Linux build` su `main` (8f5cfbc) e tag `v0.5.3` completed/success (job build, appimage, tests; `release-assets` success sul tag); release `v0.5.3` pubblicata con `WiiRecomp_Studio_Setup.exe` (3166936 B) e `WiiRecomp_Studio-x86_64.AppImage` (36940280 B). Issue #16 chiusa automaticamente dal commit `Fixes #16`.
+- `make-wii-great-again` CLI e object `main_gui.cpp` ricompilati con WinLibs GCC 16.2 (`EXIT=0`).
+- Run NFS Undercover end-to-end (`nfs_ws`, rigenerato con `make-wii-great-again.exe` attuale, 86 TU, `NeedForSpeed.exe` 234874601 B): `WII_EXIT_MS=12000`, `EXIT=0`; `LoadDol` carica dal sidecar `NeedForSpeed.game_path.txt` l'RVZ `D:\Wii\Need for Speed - Undercover (Europe) (Es,It).rvz` (`game_path.txt` assente); stats finale `draws=10458 verts=167124 ... presents=315 raw=0 copies=624 texDecodes=20 ... validation=0`, `gpu presents=315`, chiusura pulita `[MAIN] Chiusura completata con successo.`; screenshot 1904x1041 non bianco (white 2.6% campioni). Gating `gxUsed_` verificato: raw resta 0 con GX attivo.
+- CI GitHub: run `Windows and Linux build` su `main` (8f5cfbc) e tag `v0.5.3` completed/success (job build, appimage, tests; `release-assets` success sul tag); release `v0.5.3` pubblicata con `MakeWiiGreatAgain_Studio_Setup.exe` (3166936 B) e `MakeWiiGreatAgain_Studio-x86_64.AppImage` (36940280 B). Issue #16 chiusa automaticamente dal commit `Fixes #16`.
 
 ### Release 0.5.3
 - `src/gui/studio_version.hpp` `0.5.3`; `.github/release-notes/v0.5.3.md`; README EN/IT aggiornati (sidecar path, versione).
@@ -285,9 +285,9 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 
 ### Verifica
 - `test_build_log` exit 0; `test_runtime_fixes` exit 0 (nessuna regressione #16); `test_studio_version` exit 0.
-- object `src/gui/main_gui.cpp` compilato con WinLibs GCC 16.2 exit 0; link locale `WiiRecomp_Studio` fallisce solo per il preesistente `rsrc merge failure: multiple non-default manifests`.
+- object `src/gui/main_gui.cpp` compilato con WinLibs GCC 16.2 exit 0; link locale `MakeWiiGreatAgain_Studio` fallisce solo per il preesistente `rsrc merge failure: multiple non-default manifests`.
 - CI GitHub `Windows and Linux build` su `main` e tag `v0.5.3` (commit `6f7e6a4`): success (job build, appimage, tests, release-assets).
-- Release `v0.5.3` (id `504703162`) sovrascritta: `WiiRecomp_Studio_Setup.exe` 3166246 B sha256 `d91455b6f7f16a1751457d7c5ede8b635adaedfc0d740a54fd256fd797db2938`; `WiiRecomp_Studio-x86_64.AppImage` 36940280 B sha256 `c55cb34ddef5274cb18958f1ee835ffb2469b890401421c0ba5bd21c1c62d4f0`.
+- Release `v0.5.3` (id `504703162`) sovrascritta: `MakeWiiGreatAgain_Studio_Setup.exe` 3166246 B sha256 `d91455b6f7f16a1751457d7c5ede8b635adaedfc0d740a54fd256fd797db2938`; `MakeWiiGreatAgain_Studio-x86_64.AppImage` 36940280 B sha256 `c55cb34ddef5274cb18958f1ee835ffb2469b890401421c0ba5bd21c1c62d4f0`.
 
 ### Non verificato / prossimo passo
 - GUI Qt Linux non eseguita localmente (Qt6 non disponibile): verificata solo in CI (build+test).
@@ -299,7 +299,7 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - `include/lift_cache.hpp` (nuovo): `InstructionLiftCache` journal binario per-DOL in `.liftcache/<globalHash>.lc`, una entry per istruzione (SHA-256 via BCrypt/OpenSSL), delta diagnostici per entry, move-out delle stringhe in hit, riparazione journal troncato/magic sconosciuto, statistiche hit/miss.
 - `include/ppc_lifter.hpp`: `EnableInstructionCache(dir)` con fingerprint globale (sezioni DOL, entry/BSS, setjmp/longjmp, funzioni scoperte, rfiCallers, simboli); chiave istruzione = SHA256(globalHash + pc + parola); in `LiftFunction` lookup/store per ogni istruzione con ricostruzione diagnostica via `BuildLiftDiagDelta`/`ApplyLiftDiagDelta`.
 - `src/recompiler/main.cpp`: abilita la cache prima del lift (disattivabile con `WII_NO_LIFT_CACHE=1`), log `[CACHE]`; `WriteFileIfChanged` per main/parti/header; il cleanup stale non cancella piu' header/parti dell'attuale split (li lascia a WriteFileIfChanged), rimuove solo file fuori dallo split corrente o di input precedenti (marker).
-- `tests/test_lift_cache.cpp` (nuovo) + CMake target `lift_cache` (linka bcrypt/OpenSSL) e aggiunta a `WiiRecomp_Tests`; `test_lifter_diagnostics` ora linka crypto (il lifter referenzia SHA).
+- `tests/test_lift_cache.cpp` (nuovo) + CMake target `lift_cache` (linka bcrypt/OpenSSL) e aggiunta a `MakeWiiGreatAgain_Tests`; `test_lifter_diagnostics` ora linka crypto (il lifter referenzia SHA).
 - `.gitignore`: `.liftcache/`.
 
 ### Verifica (WinLibs GCC 16.2, build temp `mwga-build`)
@@ -310,3 +310,30 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 ### Non verificato / prossimo passo
 - Speedup reale di una rigenerazione grande (NFS/canale) non misurato: il lifting CLI e' ~1 s su NFS, il guadagno end-to-end atteso viene dal mancato rebuild C++ delle TU invariate (mtime preservati).
 - La cache e' nel workspace/root accanto all'output: i workspace Studio versioned per commit partono freddi a ogni nuova Studio; le rigenerazioni sulla stessa versione sono calde.
+
+## Sessione 2026-12-31 (issue #19): rename totale WiiRecomp -> Make Wii Great Again
+
+### Regole di naming
+- Brand visuale: `Make Wii Great Again`; app: `Make Wii Great Again Studio`.
+- Identificatori/file/asset: Pascal `MakeWiiGreatAgain` (es. `MakeWiiGreatAgain_Studio.exe`, `MakeWiiGreatAgain_Studio_Setup.exe`, `MakeWiiGreatAgain_Studio-x86_64.AppImage`, target CMake `MakeWiiGreatAgain_Studio`/`MakeWiiGreatAgain_Tests`, funzione `RunMakeWiiGreatAgainRecompiler`).
+- Slug CLI/repo/path: `make-wii-great-again` (target `make-wii-great-again`, repo GitHub `ValerioMassimoDeCecco/make-wii-great-again`, dir dati `Make Wii Great Again`).
+- Mantenuti: namespace C++ `WiiPort`, prefissi macro/CMake `WII_*` e la parola `Wii` (piattaforma); il nome proprio della skill `wii-recomp-1to1` in `AGENTS.md` (non e' brand).
+
+### Modifiche
+- 59 file tracciati riscritti byte-level (script one-off nel temp, non committato): codice C++/Qt/Win32, CMake, workflow CI, installer Inno, script Linux/AppImage/desktop, README EN/IT, docs, note release, test, skill repo, log evidence, patch e script `tools/`.
+- File rinominati con `git mv`: `installer/MakeWiiGreatAgainStudio.iss`, `installer/linux/make-wii-great-again-studio.desktop`, `docs/make_wii_great_again_recompiler_spec.md`.
+- Marker generati e stringhe CMake/workflow/Qt/Win32 allineati a `Make Wii Great Again AOT Recompiler` (file principale/parte/header condiviso).
+- Casi tecnici corretti a mano dopo la replace: nome asset nel JSON escape di `test_studio_version` (`MakeWiiGreatAgain\u005f...`), classe finestra `MakeWiiGreatAgainGxD3d12Test`, nome Mii `MakeWiiGA` (limite campo 10 char; nome completo nel commento) con check in `test_system_ios`.
+- `assets/logo.jpeg`: wordmark sostituito con Pillow (glifo originale intatto, nuova scritta `Make Wii Great Again` con `Wii` cyan + sottotitolo); `installer/studio.ico` non contiene testo (solo glifo), invariato. Rimosso artefatto ignorato `installer/Output/WiiRecomp_Studio_Setup.exe`.
+- Repo GitHub rinominato via API in `make-wii-great-again` e remote aggiornato.
+
+### Verifica (WinLibs GCC 16.2, build temp `mwga-build`)
+- `MakeWiiGreatAgain_Tests` compilato interamente; ctest: 19/20 pass, unico fail il preesistente `gx_d3d12_renderer` (`attr11 colore 6`, solo GCC locale, identico a prima del rename).
+- Eseguiti verdi: `lift_cache`, `lifter_diagnostics`, `codegen_split`, `studio_version`, `ppc_compat`, `runtime_fixes`, `build_log`, `input_script`, `wiimote_feedback`, `asset_formats`, `system_ios` (dopo aggiornamento check Mii).
+- Oggetto `MakeWiiGreatAgain_Studio.dir/src/gui/main_gui.cpp.obj` compilato; CLI `make-wii-great-again.exe` buildata.
+- `git grep` finale per `WiiRecomp|wiirecomp|WIIRECOMP|wii-recomp|wii_recomp|Wii Universal` sui file tracciati: zero match (escluso l'untracked preesistente `tools/scratch/boot2_clean_lift/`, non toccato).
+
+### Non verificato / prossimo passo
+- GUI Qt6 Linux non compilata/eseguita localmente (Qt6 assente): verifica in CI.
+- La cartella locale del repo resta `C:\Users\Valerio\Desktop\wiirecomp` (solo nome directory; il repo remoto e' rinominato); rinominarla a mano se si vuole.
+- Auto-update dalla vecchia installazione 0.5.3: l'updater vecchio cerca `WiiRecomp_Studio_Setup.exe`; la release rinominata pubblica solo asset nuovi, quindi l'aggiornamento automatico dalla 0.5.3 precedente non trova l'asset: serve scaricare manualmente il nuovo installer (o pubblicare una copia dell'asset col vecchio nome, non fatto per non lasciare il brand nella release).

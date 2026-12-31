@@ -305,7 +305,7 @@ static void CheckStudioUpdates(HWND hwnd) {
     g_UpdateAssetSize = 0;
     g_UpdateAssetSha256.clear();
     g_UpdateResult = L"Impossibile controllare gli aggiornamenti. Verifica la connessione e riprova.";
-    HINTERNET session = WinHttpOpen(L"WiiRecomp-Studio",
+    HINTERNET session = WinHttpOpen(L"Make-Wii-Great-Again-Studio",
         WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     HINTERNET host = nullptr, request = nullptr;
     std::string body;
@@ -314,7 +314,7 @@ static void CheckStudioUpdates(HWND hwnd) {
         host = WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
     }
     if (host) request = WinHttpOpenRequest(host, L"GET",
-        L"/repos/ValerioMassimoDeCecco/wiirecomp/releases/latest", nullptr,
+        L"/repos/ValerioMassimoDeCecco/make-wii-great-again/releases/latest", nullptr,
         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     DWORD status = 0, statusSize = sizeof(status);
     bool ok = request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
@@ -344,14 +344,14 @@ static void CheckStudioUpdates(HWND hwnd) {
             if (latest && current) {
                 if (*latest > *current) {
                     // I metadati devono riferirsi esattamente all'installer Windows, non all'AppImage.
-                    const StudioReleaseAsset* setup = FindStudioReleaseAsset(*release, "WiiRecomp_Studio_Setup.exe");
+                    const StudioReleaseAsset* setup = FindStudioReleaseAsset(*release, "MakeWiiGreatAgain_Studio_Setup.exe");
                     if (setup && setup->size && *setup->size > 0 &&
                         *setup->size <= 0xFFFFFFFFull && setup->sha256) {
                         g_UpdateAvailable = true;
                         g_UpdateTag = tag;
                         g_UpdateAssetSize = *setup->size;
                         g_UpdateAssetSha256 = *setup->sha256;
-                        g_UpdateResult = L"\u00c8 disponibile WiiRecomp Studio " + AsciiToWide(tag) + L".";
+                        g_UpdateResult = L"\u00c8 disponibile Make Wii Great Again Studio " + AsciiToWide(tag) + L".";
                     } else {
                         g_UpdateResult = L"Impossibile verificare l'installer dell'aggiornamento. Riprova pi\u00f9 tardi.";
                     }
@@ -371,7 +371,7 @@ static void DownloadStudioUpdate(HWND hwnd, std::string tag, unsigned long long 
     const auto assetPath = StudioInstallerPath(tag);
     if (!assetPath) { PostMessageW(hwnd, WM_APP_UPDATE_DOWNLOADED, 0, 0); return; }
 
-    HINTERNET session = WinHttpOpen(L"WiiRecomp-Studio", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET session = WinHttpOpen(L"Make-Wii-Great-Again-Studio", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     HINTERNET host = nullptr, request = nullptr;
     if (session) {
@@ -409,10 +409,10 @@ static void DownloadStudioUpdate(HWND hwnd, std::string tag, unsigned long long 
         } else {
             const DWORD length = GetTempPathW(MAX_PATH, temp);
             if (length && length < MAX_PATH) {
-                dir = std::wstring(temp) + L"WiiRecompUpdate-" + std::to_wstring(GetCurrentProcessId()) +
+                dir = std::wstring(temp) + L"MakeWiiGreatAgainUpdate-" + std::to_wstring(GetCurrentProcessId()) +
                       L"-" + std::to_wstring(GetTickCount64());
                 if (CreateDirectoryW(dir.c_str(), nullptr)) {
-                    installer = dir + L"\\WiiRecomp_Studio_Setup.exe";
+                    installer = dir + L"\\MakeWiiGreatAgain_Studio_Setup.exe";
                 }
             }
             HANDLE file = INVALID_HANDLE_VALUE;
@@ -557,8 +557,8 @@ static std::filesystem::path ExeDirectory() {
 static std::filesystem::path WorkspacePath() {
     wchar_t local[MAX_PATH] = {};
     const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
-    const auto base = length && length < MAX_PATH ? std::filesystem::path(local) / L"WiiRecomp"
-                                                  : ExeDirectory() / L"WiiRecomp_Workspace";
+    const auto base = length && length < MAX_PATH ? std::filesystem::path(local) / L"Make Wii Great Again"
+                                                  : ExeDirectory() / L"MakeWiiGreatAgain_Workspace";
     return base / L"versions" /
            (AsciiToWide(kStudioVersion) + L"-" + AsciiToWide(WiiPort::BuildCommit()));
 }
@@ -652,7 +652,7 @@ static bool PrepareStudioWorkspace(const std::filesystem::path& ws) {
 
 static bool WriteWorkspaceCMakeLists(const std::filesystem::path& ws) {
     static const char* kCMake = R"CMAKE(cmake_minimum_required(VERSION 3.20)
-project(WiiRecompWorkspace CXX)
+project(MakeWiiGreatAgainWorkspace CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(WII_VERBOSE_BUILD_LOG "Show compiler and linker diagnostics" OFF)
@@ -682,8 +682,8 @@ set(WII_GAME_GENERATED_SOURCES "")
 file(GLOB _wii_root_cpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 foreach(_f ${_wii_root_cpp})
     file(READ "${_f}" _head LIMIT 256)
-    string(FIND "${_head}" "Wii Universal AOT Recompiler (file principale)" _main_pos)
-    string(FIND "${_head}" "Wii Universal AOT Recompiler (file parte)" _part_pos)
+    string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (file principale)" _main_pos)
+    string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (file parte)" _part_pos)
     if(NOT _main_pos EQUAL -1)
         set(WII_GAME_MAIN_SOURCE "${_f}")
         list(APPEND WII_GAME_GENERATED_SOURCES "${_f}")
@@ -707,7 +707,7 @@ if(WII_GAME_MAIN_SOURCE)
     file(GLOB _wii_root_hpp CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp")
     foreach(_f ${_wii_root_hpp})
         file(READ "${_f}" _head LIMIT 256)
-        string(FIND "${_head}" "Wii Universal AOT Recompiler (header condiviso)" _shared_pos)
+        string(FIND "${_head}" "Make Wii Great Again AOT Recompiler (header condiviso)" _shared_pos)
         if(NOT _shared_pos EQUAL -1)
             set(WII_GAME_SHARED_HEADER "${_f}")
         endif()
@@ -1792,7 +1792,7 @@ static bool IsSupportedWiiInput(const std::filesystem::path& p) {
     return WiiPort::DiscImageReader::IsDevicePath(raw) && WiiPort::DiscImageReader::IsDiscImage(raw);
 }
 
-// Esegue il ricompilatore statico dentro la GUI (nessun wiirecomp.exe esterno da avviare)
+// Esegue il ricompilatore statico dentro la GUI (nessun make-wii-great-again.exe esterno da avviare)
 // e raccoglie l'output riga per riga nel log (usato per percentuale e Copia log).
 class GuiLogStreambuf : public std::streambuf {
 public:
@@ -1825,14 +1825,14 @@ static bool RunRecompilerInline(const std::filesystem::path& dolPath, const std:
     std::string dolArg = dolPath.string();
     std::string outArg = outPath.string();
     std::string splitArg = "--split=" + std::to_string(PhysicalCoreCount());
-    char* argv[] = { const_cast<char*>("wiirecomp"), dolArg.data(), outArg.data(), splitArg.data(), nullptr };
+    char* argv[] = { const_cast<char*>("make-wii-great-again"), dolArg.data(), outArg.data(), splitArg.data(), nullptr };
 
     AppendConsoleLog(L"[RECOMP] Avvio recompiler in-process: input=" + dolPath.wstring() +
                     L" output=" + outPath.wstring() + L" split=" + std::to_wstring(PhysicalCoreCount()));
     GuiLogStreambuf capture;
     std::streambuf* oldOut = std::cout.rdbuf(&capture);
     std::streambuf* oldErr = std::cerr.rdbuf(&capture);
-    int rc = RunWiiRecompiler(4, argv);
+    int rc = RunMakeWiiGreatAgainRecompiler(4, argv);
     std::cout.flush();
     std::cerr.flush();
     std::cout.rdbuf(oldOut);
@@ -1852,9 +1852,9 @@ void CompilationTask(std::wstring dolPathStr) {
     RaiseBuildStageCap(4);
 
     AppendConsoleLog(L"============================================================");
-    AppendConsoleLog(L"  AVVIO PIPELINE DI RICOMPILAZIONE WIIRECOMP");
+    AppendConsoleLog(L"  AVVIO PIPELINE DI RICOMPILAZIONE MAKE WII GREAT AGAIN");
     AppendConsoleLog(L"============================================================");
-    AppendConsoleLog(L"[BOOT] WiiRecomp Studio build commit: " + AsciiToWide(WiiPort::BuildCommit()));
+    AppendConsoleLog(L"[BOOT] Make Wii Great Again Studio build commit: " + AsciiToWide(WiiPort::BuildCommit()));
     AppendConsoleLog(L"[INFO] File selezionato: " + dolPath.filename().wstring() + L" (" + dolPath.wstring() + L")");
     AppendConsoleLog(L"[INFO] Directory radice progetto: " + root.wstring());
     AppendConsoleLog(L"[INFO] Core logici=" + std::to_wstring(LogicalCoreCount()) + L" core fisici=" + std::to_wstring(PhysicalCoreCount()));
@@ -1974,7 +1974,7 @@ void CompilationTask(std::wstring dolPathStr) {
     std::wstring cmdBuildGame = L"\"" + cmakeExe + L"\" --build build --config Release --verbose --parallel " + std::to_wstring(LogicalCoreCount()) + L" --target Game_Native";
     std::error_code ec;
     for (const wchar_t* solution : {L"WiiUniversalRecompiler.sln", L"WiiUniversalRecompiler.slnx",
-                                    L"WiiRecompWorkspace.sln", L"WiiRecompWorkspace.slnx"}) {
+                                    L"MakeWiiGreatAgainWorkspace.sln", L"MakeWiiGreatAgainWorkspace.slnx"}) {
         if (std::filesystem::exists(root / "build" / solution, ec)) {
             cmdBuildGame += L" -- /verbosity:diagnostic";
             break;
@@ -2634,7 +2634,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         winY = work.top + (workH - winH) / 2;
     }
 
-    const wchar_t CLASS_NAME[] = L"WiiRecompStudioGUI";
+    const wchar_t CLASS_NAME[] = L"MakeWiiGreatAgainStudioGUI";
 
     HBRUSH classBrush = CreateSolidBrush(kColorBg);
     WNDCLASSW wc = {};
@@ -2648,7 +2648,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
 
     RegisterClassW(&wc);
 
-    const std::wstring windowTitle = L"WiiRecomp Studio";
+    const std::wstring windowTitle = L"Make Wii Great Again Studio";
     HWND hwnd = CreateWindowExW(
         WS_EX_ACCEPTFILES,
         CLASS_NAME,

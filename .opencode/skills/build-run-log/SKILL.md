@@ -1,6 +1,6 @@
 ---
 name: build-run-log
-description: Build a requested WiiRecomp CMake target in Release, launch the game with tools/run_game.py under a timeout, save the complete log to a file, and report only the first compile error, new compiler warnings, and the last relevant runtime log lines. Use when asked to build, run, or inspect a build/runtime log.
+description: Build a requested Make Wii Great Again CMake target in Release, launch the game with tools/run_game.py under a timeout, save the complete log to a file, and report only the first compile error, new compiler warnings, and the last relevant runtime log lines. Use when asked to build, run, or inspect a build/runtime log.
 ---
 
 # Build, run and log
@@ -10,9 +10,9 @@ error, new warnings, last relevant runtime lines.
 
 ## 1. Build the requested target in Release
 
-Use the exact target name requested (available targets: `wiirecomp`,
-`WiiRecomp_Studio`, `Game_Native`; with `-DWII_BUILD_TESTS=ON` also
-`WiiRecomp_Tests`). Never invent a target. Create a timestamped log directory
+Use the exact target name requested (available targets: `make-wii-great-again`,
+`MakeWiiGreatAgain_Studio`, `Game_Native`; with `-DWII_BUILD_TESTS=ON` also
+`MakeWiiGreatAgain_Tests`). Never invent a target. Create a timestamped log directory
 first:
 
 ```powershell
@@ -27,7 +27,7 @@ New-Item -ItemType Directory -Force $logDir | Out-Null
 **Windows** (MinGW Makefiles with the installed LLVM-MinGW toolchain; binaries land in `build/Release/`):
 
 ```powershell
-# Configure only if build/CMakeCache.txt is missing. Add -DWII_BUILD_TESTS=ON for WiiRecomp_Tests.
+# Configure only if build/CMakeCache.txt is missing. Add -DWII_BUILD_TESTS=ON for MakeWiiGreatAgain_Tests.
 cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DWII_BUILD_TESTS=OFF
 cmake --build build --parallel --target <Target> 2>&1 | Tee-Object -FilePath "$logDir/build.log"
 $buildCode = $LASTEXITCODE
@@ -35,7 +35,7 @@ $buildCode = $LASTEXITCODE
 
 If you must use the Visual Studio generator, pass `-G "Visual Studio 17 2022" -A x64`
 explicitly (the CMake on PATH otherwise defaults to Ninja, which rejects `-A x64`)
-and use `--config Release`. On MSVC, `WiiRecomp_Studio` and `wiirecomp` currently
+and use `--config Release`. On MSVC, `MakeWiiGreatAgain_Studio` and `make-wii-great-again` currently
 fail at `src/recompiler/main.cpp(70,73)` (`std::max` vs `windows.h` macros).
 
 **Linux** (binaries land in `build-linux/Release/`):
@@ -65,7 +65,7 @@ The build must be Release (`--config Release` / `-DCMAKE_BUILD_TYPE=Release`).
 ## 2. Run with `tools/run_game.py` and a timeout
 
 `run_game.py` is Windows-only and drives the windowed runtime
-(`Game_Native.exe` or `WiiRecomp_Studio.exe`). It always needs `--duration`:
+(`Game_Native.exe` or `MakeWiiGreatAgain_Studio.exe`). It always needs `--duration`:
 this is the timeout, after which the script terminates (then kills) the process.
 Never start the runtime without `--duration`.
 
@@ -88,7 +88,7 @@ Copy-Item "$runDir\native_runtime.log" "$logDir\runtime-full.log"
 
 Use an absolute `$repo` path (the repo root). `--duration` is in seconds and
 must be positive (default 30 if the user does not specify one). Use `--keys`
-and `--shots` only when requested. Do not use `run_game.py` for `wiirecomp`
+and `--shots` only when requested. Do not use `run_game.py` for `make-wii-great-again`
 (CLI, no window). On Linux `run_game.py` is unavailable: use
 `timeout --kill-after=5s <seconds> ./build-linux/Release/<Exe>` with the same
 log-saving approach, and label it as not using `run_game.py`.

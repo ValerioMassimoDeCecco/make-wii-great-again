@@ -111,11 +111,11 @@ perché il README attuale lascia intendere il contrario ("Pipeline Grafica Direc
 Testo attuale (r. 1-7):
 
 ```markdown
-# Wii Native Windows Porting System (WiiRecomp)
+# Wii Native Windows Porting System (Make Wii Great Again)
 
 Un sistema professionale a **Ricompilazione Statica AOT (Ahead-of-Time)** e **Runtime Nativo Windows (DirectX 12 / XAudio2 / XInput)** per convertire ed eseguire file eseguibili per Nintendo Wii (`.dol`) direttamente su Windows come binari x86_64 nativi, con zero overhead di emulazione della CPU.
 
-Il progetto include anche **WiiRecomp Studio**, un'interfaccia grafica desktop moderna per Windows con supporto Drag & Drop e console delle operazioni in tempo reale.
+Il progetto include anche **Make Wii Great Again Studio**, un'interfaccia grafica desktop moderna per Windows con supporto Drag & Drop e console delle operazioni in tempo reale.
 
 **Progress:** [TRACKING.md](TRACKING.md)
 ```
@@ -123,9 +123,9 @@ Il progetto include anche **WiiRecomp Studio**, un'interfaccia grafica desktop m
 Testo proposto:
 
 ```markdown
-# WiiRecomp — ricompilatore sperimentale PowerPC (Broadway) → C++ per Windows
+# Make Wii Great Again — ricompilatore sperimentale PowerPC (Broadway) → C++ per Windows
 
-WiiRecomp traduce il codice macchina PowerPC 750CL di un eseguibile Wii (`.dol`) in codice C++
+Make Wii Great Again traduce il codice macchina PowerPC 750CL di un eseguibile Wii (`.dol`) in codice C++
 compilabile con MSVC, e lo esegue su Windows dentro un runtime che reimplementa memoria, GPU,
 audio, IOS e input. Le istruzioni del gioco vengono eseguite come codice x86-64 nativo: non c'è
 un emulatore di istruzioni PowerPC nel percorso caldo. **GPU, DSP audio e IOS non sono eseguiti
@@ -137,7 +137,7 @@ completa è in [Che cosa viene eseguito davvero](#-che-cosa-viene-eseguito-davve
 > **runtime JIT**, non una ricompilazione statica. Dettagli e limiti:
 > [Limiti noti](#-limiti-noti) · [TRACKING.md](TRACKING.md) · [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-Il progetto include anche **WiiRecomp Studio**, un'interfaccia grafica desktop Windows con
+Il progetto include anche **Make Wii Great Again Studio**, un'interfaccia grafica desktop Windows con
 Drag & Drop e console delle operazioni in tempo reale.
 ```
 
@@ -159,7 +159,7 @@ Testo proposto:
 Nel mondo delle recomp questi tre termini vengono usati in modo intercambiabile, e quasi tutte
 le discussioni accese nascono da lì. Qui sono usati con questo significato puntuale:
 
-| Termine | Significato in WiiRecomp | Esempio nel codice |
+| Termine | Significato in Make Wii Great Again | Esempio nel codice |
 | :--- | :--- | :--- |
 | **Ricompilazione statica (AOT)** | Le istruzioni PowerPC di un `.dol` vengono tradotte una volta sola in C++; MSVC produce un binario x86-64 che esegue quelle istruzioni senza fetch/decode a runtime | `include/ppc_lifter.hpp` → `src/recompiler/main.cpp` → `recompiled_game.cpp` |
 | **Ricompilazione dinamica (JIT)** | I blocchi PowerPC vengono tradotti in x86-64 mentre il gioco gira, e messi in cache | `include/ppc_jit_x64.hpp` |
@@ -306,8 +306,8 @@ Aggiornamento output di build (r. 95-98), testo attuale:
 
 ```markdown
 Al termine della compilazione, nella directory `build/Release/` troverai:
-1. `WiiRecomp_Studio.exe`: Interfaccia grafica completa per l'utente.
-2. `wiirecomp.exe`: Eseguibile da riga di comando per la ricompilazione statica.
+1. `MakeWiiGreatAgain_Studio.exe`: Interfaccia grafica completa per l'utente.
+2. `make-wii-great-again.exe`: Eseguibile da riga di comando per la ricompilazione statica.
 3. `Game_Native.exe`: Il gioco ricompilato ed eseguito nativamente con DirectX 12.
 ```
 
@@ -316,8 +316,8 @@ Testo proposto:
 ```markdown
 Al termine della compilazione, nella directory `build/Release/` troverai:
 
-1. `WiiRecomp_Studio.exe`: interfaccia grafica (contiene già lo stub incorporato).
-2. `wiirecomp.exe`: CLI del ricompilatore statico (`.dol` → C++).
+1. `MakeWiiGreatAgain_Studio.exe`: interfaccia grafica (contiene già lo stub incorporato).
+2. `make-wii-great-again.exe`: CLI del ricompilatore statico (`.dol` → C++).
 3. `WiiRuntimeStub.exe`: runtime standalone **JIT** usato dalla conversione 2-click.
 4. `Game_Native.exe`: eseguibile del gioco **ricompilato in C++** (percorso A, richiede MSVC).
 
@@ -571,7 +571,7 @@ progetto, è un esperimento personale". Sono a basso costo e alto impatto.
 `recompiled_game.cpp` (funzione `StartRecompiledGame`, r. ~273551):
 
 ```cpp
-g_Memory.LoadDol("C:/Users/Valerio/Desktop/wiirecomp/FIFA 15 - Legacy Edition (Europe) (De,Es,It).wbfs");
+g_Memory.LoadDol("C:/Users/Valerio/Desktop/make-wii-great-again/FIFA 15 - Legacy Edition (Europe) (De,Es,It).wbfs");
 ```
 
 **Rischio:** chiunque apra il file (ed è il file più grande del repo, quindi il primo che si
@@ -601,7 +601,7 @@ Nessuna cancellazione: la storia è utile, il disordine no.
 
 ### C20 — CI: compilare anche il percorso AOT
 
-`.github/workflows/windows-build.yml` compila `WiiRecomp_Studio` e i test, **non**
+`.github/workflows/windows-build.yml` compila `MakeWiiGreatAgain_Studio` e i test, **non**
 `Game_Native`. **Modifica:** aggiungere un job che generi `recompiled_game.cpp` da un `.dol`
 sintetico (`tools/generate_test_dol.py`) e compili `Game_Native`: è la prova, eseguibile da
 chiunque, che il percorso AOT è reale e non solo descritto.

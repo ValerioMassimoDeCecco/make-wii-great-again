@@ -4,8 +4,8 @@
 #include <string>
 
 // Entry point of the static (AOT) PowerPC -> C++ recompiler.
-// Shared by the wiirecomp CLI and by WiiRecomp Studio, which embeds it.
-int RunWiiRecompiler(int argc, char* argv[]);
+// Shared by the make-wii-great-again CLI and by Make Wii Great Again Studio, which embeds it.
+int RunMakeWiiGreatAgainRecompiler(int argc, char* argv[]);
 
 // File stem used for the generated sources (<stem>.cpp, <stem>_N.cpp, <stem>_shared.hpp)
 // and for the recompiled executable (<stem>.exe / <stem>). Spaces, parentheses and

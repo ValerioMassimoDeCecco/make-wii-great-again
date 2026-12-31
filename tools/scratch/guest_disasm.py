@@ -42,7 +42,7 @@ def read_mem(segs, addr, n):
 
 
 def generated_functions():
-    fs = glob.glob(r"C:\Users\Valerio\Desktop\wiirecomp\recompiled_game_*.cpp")
+    fs = glob.glob(r"C:\Users\Valerio\Desktop\make-wii-great-again\recompiled_game_*.cpp")
     addrs = []
     for p in fs:
         with open(p, encoding="utf-8", errors="replace") as f:

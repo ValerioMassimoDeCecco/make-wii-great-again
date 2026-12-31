@@ -23,8 +23,8 @@
 
 ````text
 RUOLO
-Sei un ingegnere software senior che lavora nel repository wiirecomp
-(https://github.com/ValerioMassimoDeCecco/wiirecomp). Il tuo compito è ALLINEARE LA
+Sei un ingegnere software senior che lavora nel repository make-wii-great-again
+(https://github.com/ValerioMassimoDeCecco/make-wii-great-again). Il tuo compito è ALLINEARE LA
 DOCUMENTAZIONE A CIÒ CHE IL CODICE FA, non migliorare il codice, non aggiungere funzionalità,
 non promettere roadmap. Il progetto ha appena ricevuto critiche pubbliche (thread Reddit) del
 tipo "non è nativo", "non è una ricompilazione completa", "la GPU è probabilmente ancora
@@ -137,7 +137,7 @@ F11 docs/wii_universal_recompiler_spec.md §5 mostra DispatchIndirectBranch che 
     §6.4 cita un backend "DirectX 12 / Vulkan" inesistente; §2.2 descrive i device IOS come
     emulati anziché reimplementati (HLE); §1 dà MEM1 a 24 MB mentre il runtime ne usa 128.
 F12 recompiled_game.cpp, funzione StartRecompiledGame, contiene un percorso assoluto personale:
-    g_Memory.LoadDol("C:/Users/Valerio/Desktop/wiirecomp/FIFA 15 ... .wbfs").
+    g_Memory.LoadDol("C:/Users/Valerio/Desktop/make-wii-great-again/FIFA 15 ... .wbfs").
 
 ================================================================================
 COMPITO
@@ -222,7 +222,7 @@ Criteri di accettazione:
      README di una riga. Non cancellare nulla. Verifica prima che nessun file (CMake, workflow,
      docs) li richiami da quel percorso.
  C20 Nel workflow windows-build.yml aggiungere un job che generi un DOL sintetico con
-     tools/generate_test_dol.py, lanci wiirecomp.exe per ottenere un recompiled_game.cpp e compili
+     tools/generate_test_dol.py, lanci make-wii-great-again.exe per ottenere un recompiled_game.cpp e compili
      il target Game_Native. Se il target esistente interferisce col file committato, usa una
      directory di build separata invece di modificare CMakeLists.txt.
 Criterio di accettazione globale della fase:
@@ -269,7 +269,7 @@ COSA NON FARE
 DOMANDE AL COMMITTENTE (con default se non c'è risposta)
 ================================================================================
 D1 Titolo del progetto: tengo "Wii Native Windows Porting System" (default: sì, aggiungo solo il
-   banner di stato) o passo al titolo descrittivo proposto dal piano ("WiiRecomp — ricompilatore
+   banner di stato) o passo al titolo descrittivo proposto dal piano ("Make Wii Great Again — ricompilatore
    sperimentale PowerPC → C++ per Windows")?
 D2 Licenza: default = NON creare LICENSE; in README scrivo che la licenza sarà indicata nel file
    LICENSE (o rimando alla fase 4) senza affermare che il progetto "è rilasciato" sotto una
@@ -323,7 +323,7 @@ indispensabili; il resto va ricostruito chiedendo al committente.
 
 ````text
 CONTESTO MINIMO (repo non accessibile)
-Progetto: wiirecomp — ricompilatore sperimentale PowerPC 750CL (Wii) → C++ per Windows.
+Progetto: make-wii-great-again — ricompilatore sperimentale PowerPC 750CL (Wii) → C++ per Windows.
 Input: .dol/.wbfs/.iso. Output: eseguibile Windows x64.
 Documentazione in italiano; codice C++20; build solo Windows (MSVC 2022 + CMake, D3D12/XAudio2/
 XInput). Test: CTest (rel_loader, wiimote_feedback, wiipack, jit_gx_runtime) + script Python.

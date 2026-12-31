@@ -505,7 +505,11 @@ void TestMii() {
     auto def = MakeDefaultMii();
     CHECK(!IsEmptyMiiSlot(def.data()));
     CHECK(def[0x16] == 64 && def[0x17] == 64);
-    CHECK(def[0x02] == 0 && def[0x03] == 'W');
+    // Nome Mii "MakeWiiGA" (limite campo 10 caratteri): primi char UTF-16BE "Make".
+    CHECK(def[0x02] == 0 && def[0x03] == 'M');
+    CHECK(def[0x04] == 0 && def[0x05] == 'a');
+    CHECK(def[0x06] == 0 && def[0x07] == 'k');
+    CHECK(def[0x08] == 0 && def[0x09] == 'e');
 
     auto db = BuildRflDb({def});
     CHECK(db.size() == RFL_DB_SIZE);

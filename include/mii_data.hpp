@@ -53,13 +53,14 @@ inline void MiiWriteUtf16Be(uint8_t* dst, const char* ascii, size_t maxChars) {
         MiiPutBe16(dst + i * 2, i < n ? (uint16_t)(uint8_t)ascii[i] : (uint16_t)0);
 }
 
-// Mii predefinito valido (slot 0): maschio, nome "WiiRecomp", valori di default
-// documentati per le feature facciali, ID regolare editabile.
+// Mii predefinito valido (slot 0): maschio, nome "MakeWiiGA" (abbreviazione di
+// "Make Wii Great Again": il campo nome Mii e' fisso a 10 caratteri UTF-16),
+// valori di default documentati per le feature facciali, ID regolare editabile.
 inline std::array<uint8_t, MII_RECORD_SIZE> MakeDefaultMii() {
     std::array<uint8_t, MII_RECORD_SIZE> m{};
     // 0x00: invalid0 isGirl0 month1 day1 favColor0 isFavorite1
     MiiPutBe16(&m[0x00], (uint16_t)((1u << 10) | (1u << 5) | 1u));
-    MiiWriteUtf16Be(&m[0x02], "WiiRecomp", 10);
+    MiiWriteUtf16Be(&m[0x02], "MakeWiiGA", 10);
     m[0x16] = 64; // height
     m[0x17] = 64; // weight
     // 0x18: miiID = flag "normale" (bit31) | timestamp/4 deterministico
@@ -80,7 +81,7 @@ inline std::array<uint8_t, MII_RECORD_SIZE> MakeDefaultMii() {
     MiiPutBe16(&m[0x30], (uint16_t)((4u << 5) | 10u));        // occhiali: size4 vert10
     MiiPutBe16(&m[0x32], (uint16_t)((4u << 5) | 10u));        // baffi/barba: size4 vert10
     MiiPutBe16(&m[0x34], (uint16_t)((4u << 11) | (20u << 6) | (2u << 1))); // neo spento
-    MiiWriteUtf16Be(&m[0x36], "WiiRecomp", 10);
+    MiiWriteUtf16Be(&m[0x36], "MakeWiiGA", 10);
     return m;
 }
 

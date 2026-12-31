@@ -4,7 +4,7 @@
                uint ce, uint ae, uint order, uint konst, uint stageIndex, inout int2 previousCoord) {
      float4 tex = float4(1.0);
      uint command = stageIndirectCommand(stageIndex);
-+    // WiiRecomp port fix: GX runs the indirect coordinate transform on every TEV stage, even
++    // Make Wii Great Again port fix: GX runs the indirect coordinate transform on every TEV stage, even
 +    // with texture sampling disabled; only the sample depends on the texture enable bit.
 +    float2 coord = uv[(order >> 3) & 7];
 +    if (command != 0) {

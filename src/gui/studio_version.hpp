@@ -33,8 +33,8 @@ inline std::optional<std::array<unsigned, 3>> ParseStudioVersion(std::string_vie
 
 inline std::optional<std::string> StudioInstallerPath(std::string_view tag) {
     if (!ParseStudioVersion(tag)) return std::nullopt;
-    return "/ValerioMassimoDeCecco/wiirecomp/releases/download/" + std::string(tag) +
-           "/WiiRecomp_Studio_Setup.exe";
+    return "/ValerioMassimoDeCecco/make-wii-great-again/releases/download/" + std::string(tag) +
+           "/MakeWiiGreatAgain_Studio_Setup.exe";
 }
 
 // "v0.4.18" -> "0.4.18" per l'intestazione della scheda di aggiornamento.

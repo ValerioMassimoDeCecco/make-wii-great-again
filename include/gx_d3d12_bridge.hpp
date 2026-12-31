@@ -2,7 +2,7 @@
 // Raw Wii/GC GX FIFO -> D3D12 renderer bridge.
 // Derived from GPL-3.0-or-later D3D12 renderer sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74),
 // GX stream/state/texture handling and texture cache snapshot. See LICENSE.
-// Trimmed for WiiRecomp: live RawGxSink feeding gxr::D3D12Renderer instead of
+// Trimmed for Make Wii Great Again: live RawGxSink feeding gxr::D3D12Renderer instead of
 // replaying captured DFF streams; synchronous texture cache, no replacements.
 #ifndef NOMINMAX
 #define NOMINMAX

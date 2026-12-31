@@ -63,7 +63,7 @@ static size_t Count(const std::string& text, const std::string& needle) {
 
 static int Run(const std::string& dolPath, const std::string& outPath, const std::string& split,
                std::string& captured) {
-    std::vector<std::string> args = {"wiirecomp", dolPath};
+    std::vector<std::string> args = {"make-wii-great-again", dolPath};
     if (!outPath.empty()) args.push_back(outPath);
     if (!split.empty()) {
         args.push_back("--split");
@@ -75,7 +75,7 @@ static int Run(const std::string& dolPath, const std::string& outPath, const std
     argv.push_back(nullptr);
     std::ostringstream out;
     std::streambuf* old = std::cout.rdbuf(out.rdbuf());
-    int rc = RunWiiRecompiler((int)args.size(), argv.data());
+    int rc = RunMakeWiiGreatAgainRecompiler((int)args.size(), argv.data());
     std::cout.rdbuf(old);
     captured = out.str();
     return rc;
@@ -250,7 +250,7 @@ int main(int argc, char** argv) {
         fs::remove_all(dir, ec);
         fs::create_directories(dir);
         const std::string legacyMarker =
-            "// Codice generato automaticamente da Wii Universal AOT Recompiler";
+            "// Codice generato automaticamente da Make Wii Great Again AOT Recompiler";
         WriteText(dir / "recompiled_game.cpp", legacyMarker + "\n// legacy main\n");
         WriteText(dir / "recompiled_game_1.cpp", legacyMarker + " (file parte)\n// legacy part\n");
         WriteText(dir / "recompiled_game_shared.hpp", legacyMarker + " (header condiviso)\n");

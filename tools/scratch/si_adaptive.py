@@ -192,7 +192,7 @@ def main():
         shutil.copytree(with_save / "nand", wd / "nand")
         log(wd, f"copiato nand da {with_save}")
 
-    exe = r"C:\Users\Valerio\Desktop\wiirecomp\build\Release\Game_Native.exe"
+    exe = r"C:\Users\Valerio\Desktop\make-wii-great-again\build\Release\Game_Native.exe"
     env = dict(os.environ)
     env["WII_GAME_PATH"] = r"D:\Wii\Need for Speed - Undercover (Europe) (Es,It).rvz"
     env["WII_GX_BACKEND"] = "d3d12"

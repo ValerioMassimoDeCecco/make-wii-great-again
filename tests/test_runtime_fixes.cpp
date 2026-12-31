@@ -109,7 +109,7 @@ static void TestGamePathIsolation() {
     const fs::path oldCwd = fs::current_path();
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path tmp = fs::temp_directory_path() /
-                         ("wiirecomp_runtime_fixes_" + std::to_string((long long)stamp));
+                         ("make-wii-great-again_runtime_fixes_" + std::to_string((long long)stamp));
     fs::create_directories(tmp);
     fs::current_path(tmp);
 

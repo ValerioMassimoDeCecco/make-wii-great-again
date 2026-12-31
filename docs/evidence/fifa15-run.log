@@ -7,7 +7,7 @@
 # Le righe ripetute (IPC, IRQ, BT-HID) sono ridotte a un campione:
 # "[...]" indica una ripetizione omessa.
 
-[MAIN] Avvio Wii Native Windows Runtime (WiiRecomp)...
+[MAIN] Avvio Wii Native Windows Runtime (Make Wii Great Again)...
 [CONFIG] Caricata configurazione: 1920x1080 ext=nunchuk
 [D3D12] Pipeline DirectX 12 inizializzata con successo (1920x1080)
 [DOL] Caricato (<repo>/FIFA 15 - Legacy Edition (Europe) (De,Es,It).wbfs): 10 sezioni, EntryPoint: 0x80006310

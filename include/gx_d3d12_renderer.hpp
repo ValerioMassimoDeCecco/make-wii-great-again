@@ -2,7 +2,7 @@
 // Derived from GPL-3.0-or-later D3D12 renderer sources (commit d5b1cc6dd7b72499a075814f61c52c39cec92f74).
 // Includes render scale, native viewport, decal bias, copy scale and render pixels helpers.
 // See LICENSE.
-// Trimmed for WiiRecomp: standalone gxr::D3D12Renderer, no SDL/ImGui/Streamline/
+// Trimmed for Make Wii Great Again: standalone gxr::D3D12Renderer, no SDL/ImGui/Streamline/
 // upscaling/RT/scene effects/HDR/bloom; embedded shaders; 257 samplers;
 // synchronous Present from the guest thread.
 #ifndef NOMINMAX
@@ -407,7 +407,7 @@ inline void D3D12Renderer::initialize(HWND hwnd,uint32_t width,uint32_t height,d
     blit_vertex_=shaders::from_hex(shaders::kBlitDx12VertHex());
     blit_pixel_=shaders::from_hex(shaders::kBlitDx12FragHex());
     {
-        // WiiRecomp extension of native_blit.slang for the GX copy formats
+        // Make Wii Great Again extension of native_blit.slang for the GX copy formats
         // not emitted by the reference renderer. Both stages are compiled at runtime (DXBC) because D3D12 rejects
         // a PSO mixing the embedded DXIL blit shaders with a D3DCompile pixel shader.
         static constexpr const char* vertex_source=R"hlsl(

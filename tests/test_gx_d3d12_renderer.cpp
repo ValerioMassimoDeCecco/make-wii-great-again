@@ -1,4 +1,4 @@
-// Test della GPU D3D12 in WiiRecomp:
+// Test della GPU D3D12 in Make Wii Great Again:
 // - asserzioni CPU su decodifica texture, trasformazioni, decodifica vertici/indici,
 //   helper viewport/scala, dati shader e prelude TEV;
 // - hook diretti del bridge GX->D3D12 (stato non inizializzato, nessun dump);
@@ -1055,7 +1055,7 @@ static HWND createHiddenTestWindow() {
     WNDCLASSW wc{};
     wc.lpfnWndProc = DefWindowProcW;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"WiiRecompGxD3d12Test";
+    wc.lpszClassName = L"MakeWiiGreatAgainGxD3d12Test";
     RegisterClassW(&wc); // gia' registrata in-process: irrilevante
     return CreateWindowExW(0, wc.lpszClassName, L"", WS_POPUP, 0, 0, 128, 72, nullptr, nullptr, wc.hInstance, nullptr);
 }

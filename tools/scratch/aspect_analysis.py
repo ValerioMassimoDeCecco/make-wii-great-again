@@ -18,7 +18,7 @@ print(f"5/4 = {5/4:.4f}")
 # The actual comparison is at 640x480.
 
 print("\nKey finding: The aspect ratio mismatch between 4:3 (Wii native) and 16:9")
-print("(wii_recomp window config) is unlikely to be the direct cause of the")
+print("(make_wii_great_again window config) is unlikely to be the direct cause of the")
 print("~92% pixel difference, since both XFB images are 640x480 (4:3).")
 print("The window size (1920x1080) is just the display window, not the internal resolution.")
 

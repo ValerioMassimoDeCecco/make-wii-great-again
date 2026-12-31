@@ -1,4 +1,4 @@
-# WiiRecomp
+# Make Wii Great Again
 
 ## Mandatory workflow
 
@@ -30,18 +30,18 @@ Verified on Windows 11 (2026-12-25) with the installed LLVM-MinGW toolchain and 
 
 ```powershell
 cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DWII_BUILD_TESTS=OFF
-cmake --build build --parallel --target WiiRecomp_Studio   # also verified: wiirecomp, Game_Native
+cmake --build build --parallel --target MakeWiiGreatAgain_Studio   # also verified: make-wii-great-again, Game_Native
 ```
 
 Tests (same toolchain; 13/14 passed on 2026-12-25, `system_ios` fails at `tests/test_system_ios.cpp:166`):
 
 ```powershell
 cmake -S . -B build-tests -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DWII_BUILD_TESTS=ON
-cmake --build build-tests --parallel --target WiiRecomp_Tests
+cmake --build build-tests --parallel --target MakeWiiGreatAgain_Tests
 ctest --test-dir build-tests --output-on-failure
 ```
 
-- MSVC / Visual Studio generator: `Game_Native` Release build verified; `WiiRecomp_Studio` and `wiirecomp` currently fail on MSVC at `src/recompiler/main.cpp(70,73)` with `error C2589`/`C2059` (`std::max` vs `windows.h` min/max macros), so use the MinGW commands above on this machine.
+- MSVC / Visual Studio generator: `Game_Native` Release build verified; `MakeWiiGreatAgain_Studio` and `make-wii-great-again` currently fail on MSVC at `src/recompiler/main.cpp(70,73)` with `error C2589`/`C2059` (`std::max` vs `windows.h` min/max macros), so use the MinGW commands above on this machine.
 - Linux: **not verified on this Windows machine.** CI commands from `.github/workflows/windows-build.yml` (Ubuntu job):
 
 ```bash

@@ -44,7 +44,7 @@ int main() {
     CHECK(s.btnA && !s.btnB, "ApplyInputMask resetta bit precedenti");
 
     // --- LoadInputScript ---
-    std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / "wiirecomp_input_test";
+    std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / "make-wii-great-again_input_test";
     std::error_code ec;
     std::filesystem::remove_all(tmpDir, ec);
     std::filesystem::create_directories(tmpDir, ec);

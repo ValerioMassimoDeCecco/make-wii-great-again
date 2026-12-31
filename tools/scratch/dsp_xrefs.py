@@ -1,6 +1,6 @@
 """Find bl/b callers of DSP-related guest functions and stores to SDA state offsets."""
 import sys
-sys.path.insert(0, r"C:\Users\Valerio\Desktop\wiirecomp\tools\scratch")
+sys.path.insert(0, r"C:\Users\Valerio\Desktop\make-wii-great-again\tools\scratch")
 import guest_disasm as g
 from capstone import Cs, CS_ARCH_PPC, CS_MODE_32, CS_MODE_BIG_ENDIAN
 from capstone.ppc import PPC_OP_IMM, PPC_OP_MEM, PPC_OP_REG

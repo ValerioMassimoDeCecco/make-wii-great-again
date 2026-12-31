@@ -777,13 +777,13 @@
     {
       "id": "X008",
       "category": "Strumenti del progetto",
-      "name": "WiiRecomp Studio (GUI)",
+      "name": "Make Wii Great Again Studio (GUI)",
       "description": "GUI Win32 per selezionare il DOL, ricompilare e avviare il gioco",
       "status": "done",
       "evidence": [
-        "src/gui/main_gui.cpp (Windows Win32 Studio: browse, CompilationTask: wiirecomp -> CMake -> Game_Native, launch)",
+        "src/gui/main_gui.cpp (Windows Win32 Studio: browse, CompilationTask: make-wii-great-again -> CMake -> Game_Native, launch)",
         "src/gui/main_gui_qt.cpp (Linux Qt6 Studio: same flow, embedded runtime workspace)",
-        "installer/WiiRecompStudio.iss + installer/linux/install.sh (per-OS customizable installation)"
+        "installer/MakeWiiGreatAgainStudio.iss + installer/linux/install.sh (per-OS customizable installation)"
       ],
       "notes": "Single flow on Windows and Linux: browse the .dol/.wbfs/.iso, run the static AOT build with CMake, launch Game_Native.exe (Windows) or Game_Native (Linux). No compiler-free export path. No per-game profile editor yet."
     },

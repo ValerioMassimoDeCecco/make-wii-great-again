@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a FAT16 SD card image for WiiRecomp / Dolphin-style /dev/sdio.
+"""Create a FAT16 SD card image for Make Wii Great Again / Dolphin-style /dev/sdio.
 
 The image has an MBR with one FAT16 partition (type 0x06), a VBR, two FATs,
 a fixed 512-entry root directory and VFAT long file name entries, so that

@@ -4,7 +4,7 @@
      if(alphaControl != colorControl || alphaMask != colorMask) color.a = lightControl(base,channel,alphaControl,alphaMask,position,normal).a;   // equal controls and lights give the same alpha lane
      return color;
  }
-+// WiiRecomp port fix: static input selection. Dynamic indexing of the input register array
++// Make Wii Great Again port fix: static input selection. Dynamic indexing of the input register array
 +// (dcl_indexrange v3.xy 8 + v[r+3]) reads the wrong register on some D3D12 drivers (AMD RX 6600 tested).
 +float2 texcoordSource(Input input, uint source) {
 +    float2 result = float2(0.0, 0.0);

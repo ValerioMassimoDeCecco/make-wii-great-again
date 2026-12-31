@@ -8,4 +8,4 @@ choices = parse_dol('boot(1).dol')
 with open('include/libogc_signatures.hpp', 'r') as f:
     sig_content = f.read()
 
-# Let's inspect using test_res.cpp or a small C++ runner, or compile wiirecomp
+# Let's inspect using test_res.cpp or a small C++ runner, or compile make-wii-great-again
