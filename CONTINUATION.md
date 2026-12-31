@@ -267,7 +267,8 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - `test_studio_version`, `test_gx_d3d12`, `test_gx_d3d12_gpu`, `test_codegen_split` (con argomenti CTest): PASS/EXIT=0.
 - `test_gx_d3d12_renderer`: passano i nuovi check; fallisce solo il preesistente `attr11 colore 6` (L594) anche su HEAD pulito compilato con WinLibs GCC 16.2 (verificato via `git archive HEAD`); `gx::State s;` in quel TU azzera `formats` pur con `Format` default a components=3/type=4. Non causato da queste modifiche; CI Windows usa MSVC.
 - `wiirecomp` CLI e object `main_gui.cpp` ricompilati con WinLibs GCC 16.2 (`EXIT=0`).
-- Non verificato end-to-end: run NFS (nessun exe/workspace NFS presente in locale); gating coperto da codice + check unitari.
+- Run NFS Undercover end-to-end (`nfs_ws`, rigenerato con `wiirecomp.exe` attuale, 86 TU, `NeedForSpeed.exe` 234874601 B): `WII_EXIT_MS=12000`, `EXIT=0`; `LoadDol` carica dal sidecar `NeedForSpeed.game_path.txt` l'RVZ `D:\Wii\Need for Speed - Undercover (Europe) (Es,It).rvz` (`game_path.txt` assente); stats finale `draws=10458 verts=167124 ... presents=315 raw=0 copies=624 texDecodes=20 ... validation=0`, `gpu presents=315`, chiusura pulita `[MAIN] Chiusura completata con successo.`; screenshot 1904x1041 non bianco (white 2.6% campioni). Gating `gxUsed_` verificato: raw resta 0 con GX attivo.
+- CI GitHub: run `Windows and Linux build` su `main` (8f5cfbc) e tag `v0.5.3` completed/success (job build, appimage, tests; `release-assets` success sul tag); release `v0.5.3` pubblicata con `WiiRecomp_Studio_Setup.exe` (3166936 B) e `WiiRecomp_Studio-x86_64.AppImage` (36940280 B). Issue #16 chiusa automaticamente dal commit `Fixes #16`.
 
 ### Release 0.5.3
 - `src/gui/studio_version.hpp` `0.5.3`; `.github/release-notes/v0.5.3.md`; README EN/IT aggiornati (sidecar path, versione).
