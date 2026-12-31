@@ -24,6 +24,28 @@ static std::string H(uint32_t v) {
     return b;
 }
 
+// Scrive un file generato solo se il contenuto e' cambiato. Mantenere il
+// vecchio mtime quando il testo e' identico permette a Ninja/MSBuild di
+// saltare la ricompilazione delle TU invariate alle rigenerazioni successive.
+// Ritorna: 1 = file invariato (nessuna scrittura), 0 = scritto/aggiornato,
+// -1 = errore di I/O.
+static int WriteFileIfChanged(const std::filesystem::path& path, const std::string& content) {
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec)) {
+        std::ifstream in(path, std::ios::binary);
+        if (in) {
+            std::string previous((std::istreambuf_iterator<char>(in)),
+                                 std::istreambuf_iterator<char>());
+            if (in.good() && previous == content) return 1;
+        }
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) return -1;
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    out.close();
+    return out ? 0 : -1;
+}
+
 // Limite per TU generato: il compilatore tiene in memoria l'albero dell'intero
 // TU (front-end/GIMPLE), quindi compilare pochi TU enormi in parallelo esaurisce
 // la RAM anche senza LTO. Sopra questa soglia il generatore aggiunge TU.
@@ -335,6 +357,21 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     std::cout << "[PHASE 3/5] Generazione codice C++ nativo in memoria per " << outputPath << "...\n";
     std::cout << "[LIFTER] Generazione codice C++ nativo su " << outputPath << "...\n";
 
+    // Cache persistente delle istruzioni (issue #18): riusa la traduzione di
+    // ogni istruzione alle rigenerazioni successive dello stesso gioco/canale.
+    // WII_NO_LIFT_CACHE=1 la disabilita (kill-switch di debug).
+    bool liftCacheOn = false;
+    if (!std::getenv("WII_NO_LIFT_CACHE")) {
+        std::error_code cacheEc;
+        std::filesystem::path outAbs = std::filesystem::absolute(outputPath, cacheEc);
+        const std::filesystem::path cacheDir =
+            (cacheEc ? std::filesystem::path(outputPath) : outAbs).parent_path() / ".liftcache";
+        liftCacheOn = lifter.EnableInstructionCache(cacheDir);
+        if (liftCacheOn) {
+            std::cout << "[CACHE] Cache istruzioni: " << cacheDir.string() << "\n";
+        }
+    }
+
     // Genera i corpi di tutte le funzioni in memoria: servono per ripartirli in
     // piu' TU compilabili in parallelo su tutti i core (--split N|auto).
     std::vector<std::string> bodies;
@@ -387,6 +424,15 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     if (liftDiag.unsupportedTotal != 0) {
         std::cout << "[LIFTER] ATTENZIONE: " << liftDiag.unsupportedTotal
                   << " istruzioni non supportate nel lifting (commentate nel C++ generato)\n";
+    }
+    if (liftCacheOn) {
+        lifter.FlushInstructionCache();
+        const WiiPort::LiftCacheStats* cs = lifter.InstructionCacheStats();
+        if (cs) {
+            std::cout << "[CACHE] Istruzioni: " << cs->hits << " riutilizzate dalla cache, "
+                      << cs->misses << " tradotte ora (entry precedenti: "
+                      << cs->loadedEntries << ")\n";
+        }
     }
 
     // Chunk bilanciati per dimensione dei corpi (chunk 0 = file principale).
@@ -445,14 +491,30 @@ int RunWiiRecompiler(int argc, char* argv[]) {
             if (!isCpp && !isHpp) continue;
 
             bool stale = false;
+            // I file dell'attuale configurazione di split vengono rigenerati
+            // da WriteFileIfChanged: se il contenuto e' identico conservano il
+            // mtime e Ninja non li ricompila. Vanno rimossi solo se non sono
+            // piu' previsti (split 1, o indice parte oltre lo split corrente).
+            bool keepForRewrite = false;
             if (isHpp) {
-                stale = (name == sharedHeaderName);
+                if (name == sharedHeaderName) {
+                    if (useSharedHeader) keepForRewrite = true;
+                    else stale = true;
+                }
             } else if (name.size() > prefix.size() + 4 &&
                        name.compare(0, prefix.size(), prefix) == 0) {
                 const std::string mid = name.substr(prefix.size(), name.size() - prefix.size() - 4);
-                stale = !mid.empty() && std::all_of(mid.begin(), mid.end(),
-                                                    [](unsigned char ch) { return std::isdigit(ch); });
+                if (!mid.empty() && std::all_of(mid.begin(), mid.end(),
+                                                [](unsigned char ch) { return std::isdigit(ch); })) {
+                    const long partIndex = std::atol(mid.c_str());
+                    if (partIndex >= 1 && static_cast<size_t>(partIndex) < splitCount) {
+                        keepForRewrite = true;
+                    } else {
+                        stale = true;
+                    }
+                }
             }
+            if (keepForRewrite) continue;
             if (!stale) {
                 std::ifstream probe(entry.path(), std::ios::binary);
                 std::string firstLine;
@@ -510,14 +572,14 @@ int RunWiiRecompiler(int argc, char* argv[]) {
         }
         shared << "\n";
         sharedHeaderText = shared.str();
-        std::ofstream sf(sharedHeaderPath);
-        if (!sf.is_open()) {
+        const int hdrWr = WriteFileIfChanged(sharedHeaderPath, sharedHeaderText);
+        if (hdrWr < 0) {
             std::cerr << "Impossibile creare l'header condiviso: " << sharedHeaderPath.string() << "\n";
             return 1;
         }
-        sf << sharedHeaderText;
-        sf.close();
-        std::cout << "[OUTPUT] Scritto header condiviso " << sharedHeaderPath.string()
+        std::cout << (hdrWr == 1 ? "[OUTPUT] Header condiviso invariato: "
+                                 : "[OUTPUT] Scritto header condiviso ")
+                  << sharedHeaderPath.string()
                   << " (" << sharedHeaderText.size() << " byte)\n";
 
         out << "// Codice generato automaticamente da Wii Universal AOT Recompiler (file principale)\n";
@@ -1357,14 +1419,14 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     {
         std::cout << "[PHASE 4/5] Scrittura file principale: " << outputPath << "...\n";
         std::string mainText = out.str();
-        std::ofstream mainFile(outputPath);
-        if (!mainFile.is_open()) {
+        const int mainWr = WriteFileIfChanged(outputPath, mainText);
+        if (mainWr < 0) {
             std::cerr << "Impossibile creare il file di output: " << outputPath << "\n";
             return 1;
         }
-        mainFile << mainText;
-        mainFile.close();
-        std::cout << "[OUTPUT] Scritto " << outputPath << " (" << mainText.size() << " byte)\n";
+        std::cout << (mainWr == 1 ? "[OUTPUT] File principale invariato: "
+                                  : "[OUTPUT] Scritto ")
+                  << outputPath << " (" << mainText.size() << " byte)\n";
     }
 
     // File parte: include l'header condiviso (preambolo e prototipi una sola volta) + corpi del chunk.
@@ -1377,14 +1439,14 @@ int RunWiiRecompiler(int argc, char* argv[]) {
             std::filesystem::path partPath =
                 outFs.parent_path() / (outFs.stem().string() + "_" + std::to_string(c) + ".cpp");
             std::string partText = part.str();
-            std::ofstream pf(partPath);
-            if (!pf.is_open()) {
+            const int partWr = WriteFileIfChanged(partPath, partText);
+            if (partWr < 0) {
                 std::cerr << "Impossibile creare il file parte: " << partPath.string() << "\n";
                 return 1;
             }
-            pf << partText;
-            pf.close();
-            std::cout << "[OUTPUT] Scritto file parte " << partPath.string() << " (" << partText.size() << " byte)\n";
+            std::cout << (partWr == 1 ? "[OUTPUT] File parte invariato: "
+                                      : "[OUTPUT] Scritto file parte ")
+                      << partPath.string() << " (" << partText.size() << " byte)\n";
         }
         std::cout << "[LIFTER] Output suddiviso in " << splitCount
                   << " TU per la compilazione parallela su tutti i core.\n";

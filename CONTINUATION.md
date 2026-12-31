@@ -292,3 +292,21 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 ### Non verificato / prossimo passo
 - GUI Qt Linux non eseguita localmente (Qt6 non disponibile): verificata solo in CI (build+test).
 - Provare Studio Windows 0.5.3: percentuale durante `Ricompila in EXE`, `Copia log` assente senza errori e presente dopo errore/build fallita.
+
+## Sessione 2026-12-31 (issue #18): cache persistente istruzioni + write-if-changed
+
+### Modifiche
+- `include/lift_cache.hpp` (nuovo): `InstructionLiftCache` journal binario per-DOL in `.liftcache/<globalHash>.lc`, una entry per istruzione (SHA-256 via BCrypt/OpenSSL), delta diagnostici per entry, move-out delle stringhe in hit, riparazione journal troncato/magic sconosciuto, statistiche hit/miss.
+- `include/ppc_lifter.hpp`: `EnableInstructionCache(dir)` con fingerprint globale (sezioni DOL, entry/BSS, setjmp/longjmp, funzioni scoperte, rfiCallers, simboli); chiave istruzione = SHA256(globalHash + pc + parola); in `LiftFunction` lookup/store per ogni istruzione con ricostruzione diagnostica via `BuildLiftDiagDelta`/`ApplyLiftDiagDelta`.
+- `src/recompiler/main.cpp`: abilita la cache prima del lift (disattivabile con `WII_NO_LIFT_CACHE=1`), log `[CACHE]`; `WriteFileIfChanged` per main/parti/header; il cleanup stale non cancella piu' header/parti dell'attuale split (li lascia a WriteFileIfChanged), rimuove solo file fuori dallo split corrente o di input precedenti (marker).
+- `tests/test_lift_cache.cpp` (nuovo) + CMake target `lift_cache` (linka bcrypt/OpenSSL) e aggiunta a `WiiRecomp_Tests`; `test_lifter_diagnostics` ora linka crypto (il lifter referenzia SHA).
+- `.gitignore`: `.liftcache/`.
+
+### Verifica (WinLibs GCC 16.2, build temp `mwga-build`)
+- `test_lift_cache` exit 0 (miss prima run, hit seconda, corpi/diagnostica identici, DOL modificato -> miss, journal corrotto -> riparazione).
+- `test_lifter_diagnostics`, `test_build_log`, `test_runtime_fixes`, `test_studio_version` exit 0; `test_codegen_split` exit 0 (cleanup selettivo e split 1/2/switch invariati).
+- E2E CLI su DOL sintetico 16 istruzioni: run1 `0 riutilizzate, 16 tradotte`, file `.lc` 2239 B; run2 `16 riutilizzate, 0 tradotte` e tutti i generati `invariato` con mtime/hash preservati; `WII_NO_LIFT_CACHE=1` nessuna riga `[CACHE]`.
+
+### Non verificato / prossimo passo
+- Speedup reale di una rigenerazione grande (NFS/canale) non misurato: il lifting CLI e' ~1 s su NFS, il guadagno end-to-end atteso viene dal mancato rebuild C++ delle TU invariate (mtime preservati).
+- La cache e' nel workspace/root accanto all'output: i workspace Studio versioned per commit partono freddi a ogni nuova Studio; le rigenerazioni sulla stessa versione sono calde.

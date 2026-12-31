@@ -59,3 +59,6 @@ game_path.txt
 # Generated game code (created locally by WiiRecomp Studio or wiirecomp.exe)
 /*.cpp
 /*.hpp
+
+# Persistent per-instruction lift cache (issue #18)
+.liftcache/
