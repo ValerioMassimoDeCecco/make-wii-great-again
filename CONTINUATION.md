@@ -273,3 +273,22 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 ### Release 0.5.3
 - `src/gui/studio_version.hpp` `0.5.3`; `.github/release-notes/v0.5.3.md`; README EN/IT aggiornati (sidecar path, versione).
 - Commit con `Fixes #16`, push `main`, tag `v0.5.3`, commento/verifica issue e CI via API GitHub.
+
+## Sessione 2026-12-31 (issue #17): output Studio solo percentuale e Copia log su errore
+
+### Modifiche
+- `src/gui/build_log.hpp`: `BuildProgressFraction` + `ParseProgressFraction` (max 1.000.000, `total > 0`).
+- `tests/test_build_log.cpp`: check `[12/86]`, `[LIFTER] 256/1024` e casi invalidi (return 41-43) in entrambi i rami Win32/Linux.
+- `src/gui/main_gui.cpp`: rimossi filtro/scroll/clear/Pulisci output e rendering del log; area Output con barra proporzionale, percentuale grande (`0%..100%`, rossa in errore), tasto `Copia log` owner-draw in stile Studio visibile solo su errore/build fallita (`Ctrl+C` e menu contestuale). Log completo in `g_LogLines` e su disco. Progresso da checkpoint pipeline + `[PHASE n/5]`, `[LIFTER] n/total`, `[n/m]` build, creep ogni 2 s, monotono.
+- `src/gui/main_gui_qt.cpp`: parita' Qt (`QLabel` percentuale, `QProgressBar` determinata 0..100, `Copia log` nascosto fino a errore, log completo in `lines_`, stessi checkpoint/parse).
+- README EN/IT e `.github/release-notes/v0.5.3.md` aggiornati.
+
+### Verifica
+- `test_build_log` exit 0; `test_runtime_fixes` exit 0 (nessuna regressione #16); `test_studio_version` exit 0.
+- object `src/gui/main_gui.cpp` compilato con WinLibs GCC 16.2 exit 0; link locale `WiiRecomp_Studio` fallisce solo per il preesistente `rsrc merge failure: multiple non-default manifests`.
+- CI GitHub `Windows and Linux build` su `main` e tag `v0.5.3` (commit `6f7e6a4`): success (job build, appimage, tests, release-assets).
+- Release `v0.5.3` (id `504703162`) sovrascritta: `WiiRecomp_Studio_Setup.exe` 3166246 B sha256 `d91455b6f7f16a1751457d7c5ede8b635adaedfc0d740a54fd256fd797db2938`; `WiiRecomp_Studio-x86_64.AppImage` 36940280 B sha256 `c55cb34ddef5274cb18958f1ee835ffb2469b890401421c0ba5bd21c1c62d4f0`.
+
+### Non verificato / prossimo passo
+- GUI Qt Linux non eseguita localmente (Qt6 non disponibile): verificata solo in CI (build+test).
+- Provare Studio Windows 0.5.3: percentuale durante `Ricompila in EXE`, `Copia log` assente senza errori e presente dopo errore/build fallita.
