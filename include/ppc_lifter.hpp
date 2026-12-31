@@ -3,18 +3,14 @@
 #include <vector>
 #include <set>
 #include <map>
-#include <memory>
-#include <array>
 #include <sstream>
 #include <iomanip>
-#include <cstring>
 #include "wii_types.hpp"
 #include "dol_loader.hpp"
 #include "ppc_bitops.hpp"
 #include "ppc_compat.hpp"
 #include "ppc_fpu.hpp"
 #include "mod_engine.hpp"
-#include "lift_cache.hpp"
 
 namespace WiiPort {
 
@@ -37,39 +33,6 @@ struct LifterDiagnostics {
     size_t unsupportedTotal = 0;
     std::map<std::string, size_t> unsupported; // etichetta stabile -> occorrenze
 };
-
-// Delta diagnostico di una singola istruzione liftata (o riprodotta da cache).
-inline LiftDiagDelta BuildLiftDiagDelta(const LifterDiagnostics& before,
-                                        const LifterDiagnostics& after) {
-    LiftDiagDelta d;
-    d.instructions = after.instructions - before.instructions;
-    d.nopPadding = after.nopPadding - before.nopPadding;
-    d.nopOri = after.nopOri - before.nopOri;
-    d.isync = after.isync - before.isync;
-    d.syncCacheTlb = after.syncCacheTlbNoops - before.syncCacheTlbNoops;
-    d.unsupportedTotal = after.unsupportedTotal - before.unsupportedTotal;
-    for (const auto& [label, countAfter] : after.unsupported) {
-        size_t countBefore = 0;
-        auto it = before.unsupported.find(label);
-        if (it != before.unsupported.end()) countBefore = it->second;
-        if (countAfter > countBefore) {
-            d.unsupported.emplace_back(label, static_cast<uint64_t>(countAfter - countBefore));
-        }
-    }
-    return d;
-}
-
-inline void ApplyLiftDiagDelta(LifterDiagnostics& diag, const LiftDiagDelta& d) {
-    diag.instructions += static_cast<size_t>(d.instructions);
-    diag.nopPadding += static_cast<size_t>(d.nopPadding);
-    diag.nopOri += static_cast<size_t>(d.nopOri);
-    diag.isync += static_cast<size_t>(d.isync);
-    diag.syncCacheTlbNoops += static_cast<size_t>(d.syncCacheTlb);
-    diag.unsupportedTotal += static_cast<size_t>(d.unsupportedTotal);
-    for (const auto& [label, count] : d.unsupported) {
-        diag.unsupported[label] += static_cast<size_t>(count);
-    }
-}
 
 class PPCLifter {
 public:
@@ -550,25 +513,7 @@ public:
                 out << "loc_0x" << std::hex << pc << ":\n";
             }
 
-            std::string stmt;
-            bool servedByCache = false;
-            LiftDiagDelta cachedDelta;
-            InstructionLiftCache::Key instrKey{};
-            if (liftCacheEnabled_) {
-                instrKey = MakeInstructionCacheKey(pc, instr);
-                if (liftCache_->Lookup(instrKey, stmt, cachedDelta)) {
-                    ApplyLiftDiagDelta(diagnostics, cachedDelta);
-                    servedByCache = true;
-                }
-            }
-            LifterDiagnostics beforeDiag;
-            if (!servedByCache) {
-                beforeDiag = diagnostics;
-                stmt = LiftInstruction(instr, pc, internalLabels, inRfiCaller);
-            }
-            if (liftCacheEnabled_ && !servedByCache) {
-                liftCache_->Store(instrKey, stmt, BuildLiftDiagDelta(beforeDiag, diagnostics));
-            }
+            std::string stmt = LiftInstruction(instr, pc, internalLabels, inRfiCaller);
             if (isContextSwitch && instr == 0x4E800020) out << "    g_Memory.SwitchGuestContext(ctx);\n";
             if (isLongjmpFn) {
                 size_t pos = stmt.find("return;");
@@ -614,86 +559,7 @@ public:
         return out.str();
     }
 
-    // --- Cache persistente delle istruzioni (issue #18) -------------------
-    // Il fingerprint globale copre DOL (tutte le sezioni), entry/BSS,
-    // setjmp/longjmp, funzioni scoperte, chiamanti RFI e simboli: qualsiasi
-    // differenza nel gioco o nell'analisi produce un file di cache diverso.
-    bool EnableInstructionCache(const std::filesystem::path& dir) {
-        std::string blob;
-        auto put32 = [&blob](uint32_t v) {
-            blob.push_back(char(v & 0xFF));
-            blob.push_back(char((v >> 8) & 0xFF));
-            blob.push_back(char((v >> 16) & 0xFF));
-            blob.push_back(char((v >> 24) & 0xFF));
-        };
-        auto put64 = [&blob](uint64_t v) {
-            for (int i = 0; i < 8; ++i) blob.push_back(char((v >> (8 * i)) & 0xFF));
-        };
-
-        blob += "MWGA-LIFTCACHE-V1\n";
-        put32(dol.entryPoint);
-        put64(dol.bssAddress);
-        put64(dol.bssSize);
-        for (const auto& sec : dol.sections) {
-            put32(sec.address);
-            put64(sec.size);
-            blob.push_back(sec.isText ? char(1) : char(0));
-            blob.append(reinterpret_cast<const char*>(sec.data.data()), sec.data.size());
-        }
-        put32(setjmpAddr);
-        put32(longjmpAddr);
-        for (uint32_t addr : discoveredFunctions) put32(addr);
-        for (uint32_t addr : rfiCallers) put32(addr);
-        for (const auto& [addr, name] : symbolNames) {
-            put32(addr);
-            put32(static_cast<uint32_t>(name.size()));
-            blob += name;
-        }
-
-        if (!LiftCacheSha256(blob.data(), blob.size(), liftGlobalHash_.data())) return false;
-        liftCache_ = std::make_unique<InstructionLiftCache>();
-        if (!liftCache_->Open(dir, LiftCacheToHex(liftGlobalHash_.data()))) {
-            liftCache_.reset();
-            liftCacheEnabled_ = false;
-            return false;
-        }
-        liftCacheEnabled_ = true;
-        return true;
-    }
-
-    void FlushInstructionCache() {
-        if (liftCache_) liftCache_->Flush();
-    }
-
-    const LiftCacheStats* InstructionCacheStats() const {
-        return liftCache_ ? &liftCache_->Stats() : nullptr;
-    }
-
 private:
-    // Chiave a 256 bit della singola istruzione dentro il contesto globale.
-    InstructionLiftCache::Key MakeInstructionCacheKey(uint32_t pc, uint32_t instr) const {
-        unsigned char msg[40];
-        std::memcpy(msg, liftGlobalHash_.data(), 32);
-        msg[32] = static_cast<unsigned char>(pc & 0xFF);
-        msg[33] = static_cast<unsigned char>((pc >> 8) & 0xFF);
-        msg[34] = static_cast<unsigned char>((pc >> 16) & 0xFF);
-        msg[35] = static_cast<unsigned char>((pc >> 24) & 0xFF);
-        msg[36] = static_cast<unsigned char>(instr & 0xFF);
-        msg[37] = static_cast<unsigned char>((instr >> 8) & 0xFF);
-        msg[38] = static_cast<unsigned char>((instr >> 16) & 0xFF);
-        msg[39] = static_cast<unsigned char>((instr >> 24) & 0xFF);
-        InstructionLiftCache::Key key{};
-        unsigned char digest[32];
-        if (LiftCacheSha256(msg, sizeof(msg), digest)) {
-            std::memcpy(key.data(), digest, 32);
-        }
-        return key;
-    }
-
-    std::unique_ptr<InstructionLiftCache> liftCache_;
-    std::array<unsigned char, 32> liftGlobalHash_{};
-    bool liftCacheEnabled_ = false;
-
     void RecordUnsupported(const std::string& label) {
         ++diagnostics.unsupportedTotal;
         ++diagnostics.unsupported[label];

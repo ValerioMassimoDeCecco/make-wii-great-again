@@ -370,22 +370,7 @@ if(WII_BUILD_TESTS)
     # Diagnostica del lifter: opcode/NO-OP non supportati devono essere contati.
     add_executable(test_lifter_diagnostics tests/test_lifter_diagnostics.cpp)
     target_include_directories(test_lifter_diagnostics PRIVATE include)
-    if(WIN32)
-        target_link_libraries(test_lifter_diagnostics PRIVATE bcrypt)
-    else()
-        target_link_libraries(test_lifter_diagnostics PRIVATE ${WII_CRYPTO} Threads::Threads)
-    endif()
     add_test(NAME lifter_diagnostics COMMAND test_lifter_diagnostics)
-
-    # Cache persistente istruzioni: hit/miss, diagnostica e robustezza journal.
-    add_executable(test_lift_cache tests/test_lift_cache.cpp)
-    target_include_directories(test_lift_cache PRIVATE include)
-    if(WIN32)
-        target_link_libraries(test_lift_cache PRIVATE bcrypt)
-    else()
-        target_link_libraries(test_lift_cache PRIVATE ${WII_CRYPTO} Threads::Threads)
-    endif()
-    add_test(NAME lift_cache COMMAND test_lift_cache)
 
     add_executable(test_disc_reader tests/test_disc_reader.cpp)
     target_include_directories(test_disc_reader PRIVATE include)
@@ -449,8 +434,8 @@ if(WII_BUILD_TESTS)
     add_custom_target(MakeWiiGreatAgain_Tests DEPENDS
         test_build_log test_studio_version test_rel_loader test_wiimote_feedback
         test_asset_formats test_system_ios test_input_script test_audio_ax test_gx_visual test_gx_runtime
-        test_libogc_resolver test_ppc_compat test_runtime_fixes test_lifter_diagnostics test_lift_cache
-        test_disc_reader rel_runtime_compile_check test_codegen_split
+        test_libogc_resolver test_ppc_compat test_runtime_fixes test_lifter_diagnostics test_disc_reader
+        rel_runtime_compile_check test_codegen_split
     )
     if(WIN32)
         add_dependencies(MakeWiiGreatAgain_Tests test_gx_d3d12 test_gx_d3d12_gpu test_gx_d3d12_renderer)

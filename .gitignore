@@ -59,6 +59,3 @@ game_path.txt
 # Generated game code (created locally by Make Wii Great Again Studio or make-wii-great-again.exe)
 /*.cpp
 /*.hpp
-
-# Persistent per-instruction lift cache (issue #18)
-.liftcache/

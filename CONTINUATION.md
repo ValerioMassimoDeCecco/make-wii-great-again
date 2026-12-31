@@ -292,25 +292,6 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 ### Non verificato / prossimo passo
 - GUI Qt Linux non eseguita localmente (Qt6 non disponibile): verificata solo in CI (build+test).
 - Provare Studio Windows 0.5.3: percentuale durante `Ricompila in EXE`, `Copia log` assente senza errori e presente dopo errore/build fallita.
-
-## Sessione 2026-12-31 (issue #18): cache persistente istruzioni + write-if-changed
-
-### Modifiche
-- `include/lift_cache.hpp` (nuovo): `InstructionLiftCache` journal binario per-DOL in `.liftcache/<globalHash>.lc`, una entry per istruzione (SHA-256 via BCrypt/OpenSSL), delta diagnostici per entry, move-out delle stringhe in hit, riparazione journal troncato/magic sconosciuto, statistiche hit/miss.
-- `include/ppc_lifter.hpp`: `EnableInstructionCache(dir)` con fingerprint globale (sezioni DOL, entry/BSS, setjmp/longjmp, funzioni scoperte, rfiCallers, simboli); chiave istruzione = SHA256(globalHash + pc + parola); in `LiftFunction` lookup/store per ogni istruzione con ricostruzione diagnostica via `BuildLiftDiagDelta`/`ApplyLiftDiagDelta`.
-- `src/recompiler/main.cpp`: abilita la cache prima del lift (disattivabile con `WII_NO_LIFT_CACHE=1`), log `[CACHE]`; `WriteFileIfChanged` per main/parti/header; il cleanup stale non cancella piu' header/parti dell'attuale split (li lascia a WriteFileIfChanged), rimuove solo file fuori dallo split corrente o di input precedenti (marker).
-- `tests/test_lift_cache.cpp` (nuovo) + CMake target `lift_cache` (linka bcrypt/OpenSSL) e aggiunta a `MakeWiiGreatAgain_Tests`; `test_lifter_diagnostics` ora linka crypto (il lifter referenzia SHA).
-- `.gitignore`: `.liftcache/`.
-
-### Verifica (WinLibs GCC 16.2, build temp `mwga-build`)
-- `test_lift_cache` exit 0 (miss prima run, hit seconda, corpi/diagnostica identici, DOL modificato -> miss, journal corrotto -> riparazione).
-- `test_lifter_diagnostics`, `test_build_log`, `test_runtime_fixes`, `test_studio_version` exit 0; `test_codegen_split` exit 0 (cleanup selettivo e split 1/2/switch invariati).
-- E2E CLI su DOL sintetico 16 istruzioni: run1 `0 riutilizzate, 16 tradotte`, file `.lc` 2239 B; run2 `16 riutilizzate, 0 tradotte` e tutti i generati `invariato` con mtime/hash preservati; `WII_NO_LIFT_CACHE=1` nessuna riga `[CACHE]`.
-
-### Non verificato / prossimo passo
-- Speedup reale di una rigenerazione grande (NFS/canale) non misurato: il lifting CLI e' ~1 s su NFS, il guadagno end-to-end atteso viene dal mancato rebuild C++ delle TU invariate (mtime preservati).
-- La cache e' nel workspace/root accanto all'output: i workspace Studio versioned per commit partono freddi a ogni nuova Studio; le rigenerazioni sulla stessa versione sono calde.
-
 ## Sessione 2026-12-31 (issue #19): rename totale WiiRecomp -> Make Wii Great Again
 
 ### Regole di naming
@@ -329,7 +310,7 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 
 ### Verifica (WinLibs GCC 16.2, build temp `mwga-build`)
 - `MakeWiiGreatAgain_Tests` compilato interamente; ctest: 19/20 pass, unico fail il preesistente `gx_d3d12_renderer` (`attr11 colore 6`, solo GCC locale, identico a prima del rename).
-- Eseguiti verdi: `lift_cache`, `lifter_diagnostics`, `codegen_split`, `studio_version`, `ppc_compat`, `runtime_fixes`, `build_log`, `input_script`, `wiimote_feedback`, `asset_formats`, `system_ios` (dopo aggiornamento check Mii).
+- Eseguiti verdi: `lifter_diagnostics`, `codegen_split`, `studio_version`, `ppc_compat`, `runtime_fixes`, `build_log`, `input_script`, `wiimote_feedback`, `asset_formats`, `system_ios` (dopo aggiornamento check Mii).
 - Oggetto `MakeWiiGreatAgain_Studio.dir/src/gui/main_gui.cpp.obj` compilato; CLI `make-wii-great-again.exe` buildata.
 - `git grep` finale per `WiiRecomp|wiirecomp|WIIRECOMP|wii-recomp|wii_recomp|Wii Universal` sui file tracciati: zero match (escluso l'untracked preesistente `tools/scratch/boot2_clean_lift/`, non toccato).
 
@@ -337,3 +318,6 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 - GUI Qt6 Linux non compilata/eseguita localmente (Qt6 assente): verifica in CI.
 - La cartella locale del repo resta `C:\Users\Valerio\Desktop\wiirecomp` (solo nome directory; il repo remoto e' rinominato); rinominarla a mano se si vuole.
 - Auto-update dalla vecchia installazione 0.5.3: l'updater vecchio cerca `WiiRecomp_Studio_Setup.exe`; la release rinominata pubblica solo asset nuovi, quindi l'aggiornamento automatico dalla 0.5.3 precedente non trova l'asset: serve scaricare manualmente il nuovo installer (o pubblicare una copia dell'asset col vecchio nome, non fatto per non lasciare il brand nella release).
+
+### Revert cache issue #18
+- La cache persistente istruzioni e il write-if-changed (commit 55e982d) sono stati rimossi con revert su richiesta dell utente: la cache per-DOL (file <hash-DOL>.lc con hash globale nella chiave) non condivideva istruzioni tra giochi/canali diversi. La release 0.5.3 finale contiene solo il rebrand #19 (e le correzioni #16/#17); l eventuale cache condivisa cross-DOL richiede una chiave basata sul solo contesto dell istruzione e uno store globale.
