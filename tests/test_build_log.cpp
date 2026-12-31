@@ -38,6 +38,13 @@ int main() {
         {L"0 errors, 0 warnings", Level::Info}
     };
     for (const auto& test : cases) if (ClassifyBuildLogLine(test.line) != test.level) return 5;
+    auto frac = ParseProgressFraction(L"[12/86] c++", 1);
+    if (frac.done != 12 || frac.total != 86) return 41;
+    frac = ParseProgressFraction(L"[LIFTER] 256/1024 funzioni generate", 9);
+    if (frac.done != 256 || frac.total != 1024) return 42;
+    if (ParseProgressFraction(L"[12/0] x", 1).done != -1 ||
+        ParseProgressFraction(L"[x/86] c++", 1).done != -1 ||
+        ParseProgressFraction(L"[12/86] c++", 0).done != -1) return 43;
 
     HMODULE rich = LoadLibraryW(L"Msftedit.dll");
     if (!rich) return 6;
@@ -92,6 +99,13 @@ int main() {
         {L"0 errors, 0 warnings", Level::Info}
     };
     for (const auto& test : cases) if (ClassifyBuildLogLine(test.line) != test.level) return 5;
+    auto frac = ParseProgressFraction(L"[12/86] c++", 1);
+    if (frac.done != 12 || frac.total != 86) return 41;
+    frac = ParseProgressFraction(L"[LIFTER] 256/1024 funzioni generate", 9);
+    if (frac.done != 256 || frac.total != 1024) return 42;
+    if (ParseProgressFraction(L"[12/0] x", 1).done != -1 ||
+        ParseProgressFraction(L"[x/86] c++", 1).done != -1 ||
+        ParseProgressFraction(L"[12/86] c++", 0).done != -1) return 43;
     return 0;
 }
 #endif

@@ -10,6 +10,34 @@
 
 enum class BuildLogLevel : unsigned { Info = 1, Warning = 2, Error = 4 };
 
+struct BuildProgressFraction {
+    int done = -1;
+    int total = 0;
+};
+
+// Legge "N/M" a partire da pos (es. "[12/86]" con pos=1 o "[LIFTER] 256/1024" con pos=9).
+inline BuildProgressFraction ParseProgressFraction(std::wstring_view text, size_t pos) {
+    auto number = [&](size_t& p) {
+        long long value = 0;
+        const size_t start = p;
+        while (p < text.size() && text[p] >= L'0' && text[p] <= L'9') {
+            value = value * 10 + (text[p] - L'0');
+            if (value > 1000000) return -1;
+            ++p;
+        }
+        return p == start ? -1 : (int)value;
+    };
+    BuildProgressFraction result;
+    const int done = number(pos);
+    if (done < 0 || pos >= text.size() || text[pos] != L'/') return result;
+    ++pos;
+    const int total = number(pos);
+    if (total <= 0) return result;
+    result.done = done;
+    result.total = total;
+    return result;
+}
+
 inline bool IsBuildDiagnostic(std::wstring_view line, std::wstring_view word) {
     size_t pos = 0;
     while ((pos = line.find(word, pos)) != std::wstring_view::npos) {

@@ -69,9 +69,8 @@
 #define IDC_BTN_COMPILE     107
 #define IDC_CHECK_UPDATES   108
 #define IDC_LOG_COPY        112
-#define IDC_LOG_CLEAR       113
 #define IDC_UPDATE_CANCEL   114
-#define IDT_MARQUEE         1
+#define IDT_BUILD_PROGRESS  1
 
 // Palette minimal dark (mockup minimal_dark.png)
 static const COLORREF kColorBg        = RGB(12, 13, 15);     // #0C0D0F
@@ -125,8 +124,10 @@ HWND g_hBtnCompile = nullptr;
 HWND g_hBtnRun = nullptr;
 HWND g_hBtnUpdate = nullptr;
 HWND g_hBtnUpdateCancel = nullptr;
+HWND g_hBtnCopyLog = nullptr;
 
 HFONT g_hFontHeading = nullptr;
+HFONT g_hFontPercent = nullptr;
 HFONT g_hFontButton = nullptr;
 HFONT g_hFontStatus = nullptr;
 HFONT g_hFontLabel = nullptr;
@@ -142,13 +143,17 @@ HFONT g_hFontUpdate = nullptr;
 HBRUSH g_hBgBrush = nullptr;
 HBRUSH g_hBorderBrush = nullptr;
 HBRUSH g_hAccentBrush = nullptr;
-HBRUSH g_hThumbBrush = nullptr;
 
 bool g_Compiling = false;
 bool g_RunReady = false;
-UINT_PTR g_MarqueeTimer = 0;
-int g_MarqueePos = 0;
+UINT_PTR g_BuildTimer = 0;
+int g_BuildTick = 0;
+int g_LastTimerProgress = -1;
 int g_HoverButton = 0;
+std::atomic<int> g_BuildProgress{0};
+std::atomic<int> g_BuildStageCap{0};
+std::atomic<bool> g_InCodeBuild{false};
+bool g_ShowCopyButton = false;
 enum class StatusKind { None, Info, Success, Error };
 std::wstring g_StatusText;
 StatusKind g_StatusKind = StatusKind::None;
@@ -158,23 +163,27 @@ std::queue<std::wstring> g_LogQueue;
 bool g_LogMessagePending = false;
 std::ofstream g_BuildLog;
 
-// Output disegnato direttamente in main_gui.cpp (studio_log_view.hpp resta per i test).
+// Output di Studio: solo percentuale; il log completo resta in memoria e su disco per il tasto Copia log.
 struct LogEntry {
     std::wstring text;
     BuildLogLevel level;
 };
-struct LogRow {
-    std::wstring text;
-    bool first;
-    BuildLogLevel level;
-};
 std::vector<LogEntry> g_LogLines;
-std::vector<LogRow> g_LogRows;
-unsigned long long g_LogVersion = 0;
-unsigned long long g_LogRowsVersion = ~0ull;
-int g_LogRowsWidth = -1;
-int g_LogScroll = 0;
-bool g_LogFollow = true;
+
+static void SetBuildProgress(int percent) {
+    const int p = std::clamp(percent, 0, 100);
+    int cur = g_BuildProgress.load();
+    while (cur < p && !g_BuildProgress.compare_exchange_weak(cur, p)) {}
+}
+static void RaiseBuildStageCap(int cap) {
+    int cur = g_BuildStageCap.load();
+    while (cur < cap && !g_BuildStageCap.compare_exchange_weak(cur, cap)) {}
+}
+static void ResetBuildProgress() {
+    g_BuildProgress.store(0);
+    g_BuildStageCap.store(0);
+    g_InCodeBuild.store(false);
+}
 
 std::thread g_WorkerThread;
 std::thread g_UpdateThread;
@@ -777,6 +786,7 @@ static HFONT MakeUiFont(int px, int weight, const wchar_t* face) {
 
 static void CreateUiResources() {
     g_hFontHeading = MakeUiFont(Dp(26), 600, L"Segoe UI");
+    g_hFontPercent = MakeUiFont(Dp(48), FW_NORMAL, L"Segoe UI Semibold");
     g_hFontButton  = MakeUiFont(Dp(12), 600, L"Segoe UI");
     g_hFontStatus  = MakeUiFont(Dp(14), FW_NORMAL, L"Segoe UI");
     g_hFontLabel   = MakeUiFont(Dp(13), 600, L"Segoe UI");
@@ -794,9 +804,6 @@ static void CreateUiResources() {
     g_hBgBrush = CreateSolidBrush(kColorBg);
     g_hBorderBrush = CreateSolidBrush(kColorCardLine);
     g_hAccentBrush = CreateSolidBrush(kColorAccent);
-    g_hThumbBrush = CreateSolidBrush(RGB(45, 48, 55));
-    g_LogRowsVersion = ~0ull;
-    g_LogRowsWidth = -1;
 }
 
 static void ApplyUiFonts() {
@@ -805,10 +812,12 @@ static void ApplyUiFonts() {
     if (g_hBtnRun) SendMessageW(g_hBtnRun, WM_SETFONT, (WPARAM)g_hFontButton, TRUE);
     if (g_hBtnUpdate) SendMessageW(g_hBtnUpdate, WM_SETFONT, (WPARAM)g_hFontUpdate, TRUE);
     if (g_hBtnUpdateCancel) SendMessageW(g_hBtnUpdateCancel, WM_SETFONT, (WPARAM)g_hFontDialogStrong14, TRUE);
+    if (g_hBtnCopyLog) SendMessageW(g_hBtnCopyLog, WM_SETFONT, (WPARAM)g_hFontButton, TRUE);
 }
 
 static void DestroyUiResources() {
     if (g_hFontHeading) { DeleteObject(g_hFontHeading); g_hFontHeading = nullptr; }
+    if (g_hFontPercent) { DeleteObject(g_hFontPercent); g_hFontPercent = nullptr; }
     if (g_hFontButton) { DeleteObject(g_hFontButton); g_hFontButton = nullptr; }
     if (g_hFontStatus) { DeleteObject(g_hFontStatus); g_hFontStatus = nullptr; }
     if (g_hFontLabel) { DeleteObject(g_hFontLabel); g_hFontLabel = nullptr; }
@@ -824,7 +833,6 @@ static void DestroyUiResources() {
     if (g_hBgBrush) { DeleteObject(g_hBgBrush); g_hBgBrush = nullptr; }
     if (g_hBorderBrush) { DeleteObject(g_hBorderBrush); g_hBorderBrush = nullptr; }
     if (g_hAccentBrush) { DeleteObject(g_hAccentBrush); g_hAccentBrush = nullptr; }
-    if (g_hThumbBrush) { DeleteObject(g_hThumbBrush); g_hThumbBrush = nullptr; }
 }
 
 static bool HasSelectedFile() {
@@ -910,18 +918,6 @@ static const wchar_t* LevelTag(BuildLogLevel level) {
     if (level == BuildLogLevel::Warning) return L"warn";
     if (level == BuildLogLevel::Error) return L"error";
     return L"info";
-}
-
-static COLORREF LevelTagColor(BuildLogLevel level) {
-    if (level == BuildLogLevel::Warning) return kColorWarn;
-    if (level == BuildLogLevel::Error) return kColorError;
-    return kColorTag;
-}
-
-static COLORREF LevelMsgColor(BuildLogLevel level) {
-    if (level == BuildLogLevel::Warning) return RGB(166, 158, 140);
-    if (level == BuildLogLevel::Error) return RGB(208, 134, 134);
-    return kColorSecondary;
 }
 
 static inline float Clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
@@ -1144,14 +1140,11 @@ struct UiLayout {
     RECT compile;
     RECT run;
     int separatorY;
-    RECT marquee;
     RECT outputLabel;
+    RECT outputPercent;
+    RECT copyLog;
     int contentLeft;
     int contentRight;
-    RECT logView;
-    int logTop;
-    int rowPitch;
-    int msgX;
     RECT footerLeft;
     RECT footerRight;
     RECT update;
@@ -1183,16 +1176,13 @@ static UiLayout ComputeLayout(HWND hwnd) {
     L.compile = {L.run.left - gap - compileW, L.action.top, L.run.left - gap, L.action.bottom};
     L.status = {cx0, L.action.top + Dp(12), L.compile.left - Dp(16), L.action.bottom};
     L.separatorY = L.action.bottom + Dp(56);
-    L.marquee = {cx0, L.separatorY - Dp(1), cx1, L.separatorY + Dp(3)};
-    L.outputLabel = {cx0, L.separatorY + Dp(21), cx1, L.separatorY + Dp(60)};
-    L.rowPitch = Dp(32);
-    L.logTop = L.separatorY + Dp(55);
-    L.msgX = cx0 + Dp(52);
+    L.outputLabel = {cx0, L.separatorY + Dp(14), cx1, L.separatorY + Dp(44)};
+    L.copyLog = {cx1 - Dp(104), L.separatorY + Dp(14), cx1, L.separatorY + Dp(44)};
     const int footerTop = h - Dp(26);
     L.footerLeft = {Dp(24), footerTop, std::max(Dp(24), cx1), footerTop + Dp(24)};
     L.footerRight = {cx0, footerTop, std::max(cx0 + 1, w - Dp(25)), footerTop + Dp(24)};
-    const int logBottom = std::max(L.logTop, footerTop - Dp(10));
-    L.logView = {cx0, L.logTop, std::max(cx0, cx1 - Dp(12)), logBottom};
+    const int outputBottom = std::max((int)L.outputLabel.bottom, footerTop - Dp(10));
+    L.outputPercent = {cx0, L.outputLabel.bottom, cx1, outputBottom};
 
     // Tasto aggiornamenti in alto a destra nell'area client, sopra la scheda di trascinamento.
     L.update = {w - Dp(24) - Dp(188), Dp(10), w - Dp(24), Dp(10) + Dp(28)};
@@ -1219,6 +1209,7 @@ static void LayoutUi(HWND hwnd) {
     place(g_hBtnRun, L.run);
     place(g_hBtnUpdate, L.update);
     place(g_hBtnUpdateCancel, L.updateCancel);
+    place(g_hBtnCopyLog, L.copyLog);
 }
 
 static LRESULT CALLBACK ButtonSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
@@ -1324,51 +1315,6 @@ static void DrawOwnerButton(const DRAWITEMSTRUCT* dis) {
     }
 }
 
-static void WrapLogText(HDC dc, const std::wstring& text, int maxWidth, std::vector<std::wstring>& out) {
-    if (text.empty()) {
-        out.push_back(L"");
-        return;
-    }
-    const int maxW = std::max(Dp(40), maxWidth);
-    const size_t n = text.size();
-    size_t pos = 0;
-    while (pos < n) {
-        while (pos < n && text[pos] == L' ') ++pos;
-        if (pos >= n) break;
-        int fit = 0;
-        SIZE sz = {};
-        GetTextExtentExPointW(dc, text.c_str() + pos, (int)(n - pos), maxW, &fit, nullptr, &sz);
-        if (fit <= 0) fit = 1;
-        if (pos + (size_t)fit < n) {
-            const size_t brk = text.rfind(L' ', pos + (size_t)fit - 1);
-            if (brk != std::wstring::npos && brk > pos) fit = (int)(brk - pos);
-        }
-        size_t len = (size_t)fit;
-        while (len > 0 && text[pos + len - 1] == L' ') --len;
-        out.push_back(text.substr(pos, len));
-        pos += (size_t)fit;
-    }
-    if (out.empty()) out.push_back(L"");
-}
-
-static void EnsureLogRows(HDC dc, int msgWidth) {
-    if (g_LogRowsVersion == g_LogVersion && g_LogRowsWidth == msgWidth) return;
-    g_LogRows.clear();
-    HGDIOBJ oldFont = g_hFontMono ? SelectObject(dc, g_hFontMono) : nullptr;
-    std::vector<std::wstring> wrapped;
-    for (const auto& entry : g_LogLines) {
-        wrapped.clear();
-        WrapLogText(dc, entry.text, msgWidth, wrapped);
-        const bool blank = entry.text.empty();
-        for (size_t i = 0; i < wrapped.size(); ++i) {
-            g_LogRows.push_back({ std::move(wrapped[i]), i == 0 && !blank, entry.level });
-        }
-    }
-    if (oldFont) SelectObject(dc, oldFont);
-    g_LogRowsVersion = g_LogVersion;
-    g_LogRowsWidth = msgWidth;
-}
-
 static void PaintUi(HWND hwnd, HDC dc) {
     RECT rc = {};
     GetClientRect(hwnd, &rc);
@@ -1420,70 +1366,30 @@ static void PaintUi(HWND hwnd, HDC dc) {
         SelectObject(dc, oldFont);
     }
 
-    // Separatore con sottile barra indeterminata durante la compilazione.
+    // Separatore con barra di avanzamento proporzionale alla percentuale.
     RECT sep = {L.contentLeft, L.separatorY, L.contentRight, L.separatorY + std::max(1, Dp(1))};
     FillRect(dc, &sep, g_hBorderBrush);
-    if (g_Compiling) {
+    const int percent = std::clamp(g_BuildProgress.load(), 0, 100);
+    if (percent > 0) {
         const int width = (int)(L.contentRight - L.contentLeft);
-        const int seg = std::max(Dp(80), width / 6);
-        const int span = width + seg;
-        if (span > 0) {
-            const int pos = ((g_MarqueePos % span) + span) % span;
-            const int x0 = std::max((int)L.contentLeft, (int)L.contentLeft + pos - seg);
-            const int x1 = std::min((int)L.contentRight, (int)L.contentLeft + pos);
-            if (x1 > x0) {
-                RECT fill = {x0, L.separatorY, x1, L.separatorY + std::max(2, Dp(2))};
-                FillRect(dc, &fill, g_hAccentBrush);
-            }
+        const int fillW = (int)((long long)width * percent / 100);
+        if (fillW > 0) {
+            RECT fill = {L.contentLeft, L.separatorY, L.contentLeft + fillW,
+                         L.separatorY + std::max(2, Dp(2))};
+            FillRect(dc, &fill, g_hAccentBrush);
         }
     }
 
-    // Etichetta e output.
+    // Etichetta e percentuale di completamento (unico output mostrato).
     SelectObject(dc, g_hFontLabel);
     SetTextColor(dc, kColorText);
     RECT ol = L.outputLabel;
-    DrawTextW(dc, L"Output", -1, &ol, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-    SelectObject(dc, oldFont);
-
-    SelectObject(dc, g_hFontMono);
-    const int wrapWidth = (int)(L.contentRight - L.msgX);
-    EnsureLogRows(dc, wrapWidth);
-    const int viewH = (int)(L.logView.bottom - L.logView.top);
-    const int visibleRows = L.rowPitch > 0 ? std::max(0, viewH / L.rowPitch) : 0;
-    const int totalRows = (int)g_LogRows.size();
-    const int maxScroll = std::max(0, totalRows - visibleRows);
-    if (g_LogFollow) g_LogScroll = maxScroll;
-    g_LogScroll = std::clamp(g_LogScroll, 0, maxScroll);
-    if (visibleRows > 0 && totalRows > 0) {
-        const int saved = SaveDC(dc);
-        IntersectClipRect(dc, L.logView.left, L.logView.top, L.logView.right + Dp(12), L.logView.bottom);
-        for (int r = 0; r < visibleRows; ++r) {
-            const int idx = g_LogScroll + r;
-            if (idx >= totalRows) break;
-            const LogRow& row = g_LogRows[(size_t)idx];
-            const int top = L.logTop + r * L.rowPitch;
-            if (row.first) {
-                SetTextColor(dc, LevelTagColor(row.level));
-                RECT tr = {L.logView.left, top, L.msgX, top + L.rowPitch};
-                DrawTextW(dc, LevelTag(row.level), -1, &tr,
-                          DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-            }
-            SetTextColor(dc, LevelMsgColor(row.level));
-            RECT mr = {L.msgX, top, L.logView.right + Dp(12), top + L.rowPitch};
-            DrawTextW(dc, row.text.c_str(), -1, &mr,
-                      DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-        }
-        RestoreDC(dc, saved);
-        if (maxScroll > 0) {
-            const int trackW = std::max(2, Dp(3));
-            const int x = (int)L.contentRight - trackW;
-            const int thumbH = std::max(Dp(24), (int)((long long)viewH * visibleRows / totalRows));
-            const int thumbY = (int)L.logView.top +
-                               (int)((long long)(viewH - thumbH) * g_LogScroll / maxScroll);
-            RECT thumb = {x, thumbY, x + trackW, thumbY + thumbH};
-            FillRect(dc, &thumb, g_hThumbBrush);
-        }
-    }
+    DrawTextW(dc, L"Output", -1, &ol, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(dc, g_hFontPercent);
+    SetTextColor(dc, g_ShowCopyButton && !g_Compiling ? kColorError : kColorText);
+    const std::wstring pct = std::to_wstring(percent) + L"%";
+    RECT pr = L.outputPercent;
+    DrawTextW(dc, pct.c_str(), -1, &pr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, oldFont);
 
     // Piè di pagina.
@@ -1496,26 +1402,6 @@ static void PaintUi(HWND hwnd, HDC dc) {
     DrawTextW(dc, L"CMake 3.20+ \u00b7 Visual Studio 2022 o MinGW-w64", -1, &fr,
               DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, oldFont);
-}
-
-static void ScrollLog(HWND hwnd, int deltaRows) {
-    if (!hwnd || deltaRows == 0) return;
-    const UiLayout L = ComputeLayout(hwnd);
-    if (g_hFontMono) {
-        HDC dc = GetDC(hwnd);
-        if (dc) {
-            HGDIOBJ old = SelectObject(dc, g_hFontMono);
-            EnsureLogRows(dc, (int)(L.contentRight - L.msgX));
-            SelectObject(dc, old);
-            ReleaseDC(hwnd, dc);
-        }
-    }
-    const int viewH = (int)(L.logView.bottom - L.logView.top);
-    const int visibleRows = L.rowPitch > 0 ? std::max(0, viewH / L.rowPitch) : 0;
-    const int maxScroll = std::max(0, (int)g_LogRows.size() - visibleRows);
-    g_LogScroll = std::clamp(g_LogScroll + deltaRows, 0, maxScroll);
-    g_LogFollow = g_LogScroll >= maxScroll;
-    InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 static void UpdateUiState() {
@@ -1550,6 +1436,12 @@ static void UpdateUiState() {
         ShowWindow(g_hBtnUpdateCancel, canCancel ? SW_SHOW : SW_HIDE);
         EnableWindow(g_hBtnUpdateCancel, canCancel ? TRUE : FALSE);
         InvalidateRect(g_hBtnUpdateCancel, nullptr, FALSE);
+    }
+    if (g_hBtnCopyLog) {
+        const bool showCopy = g_ShowCopyButton && !g_Compiling && !overlay;
+        ShowWindow(g_hBtnCopyLog, showCopy ? SW_SHOW : SW_HIDE);
+        EnableWindow(g_hBtnCopyLog, showCopy ? TRUE : FALSE);
+        InvalidateRect(g_hBtnCopyLog, nullptr, FALSE);
     }
     if (g_hWndMain) DragAcceptFiles(g_hWndMain, overlay ? FALSE : TRUE);
     LayoutUi(g_hWndMain);
@@ -1686,6 +1578,8 @@ static void SetSelectedFile(const std::wstring& path) {
     g_SelectedDolPath = path;
     g_AutoSelectedFallback = false;
     g_RunReady = false;
+    g_ShowCopyButton = false;
+    ResetBuildProgress();
     g_LastBuiltExe.clear();
     if (g_HasRepoSources) {
         std::filesystem::path gameExe = DerivedGameExe(g_ProjectRoot, std::filesystem::path(path));
@@ -1714,6 +1608,36 @@ static bool TrySelectDetectedDisc(bool force = false) {
     return true;
 }
 
+static void UpdateProgressFromLogLine(const std::wstring& raw) {
+    if (!g_Compiling) return;
+    if (raw.rfind(L"[PHASE 1/5]", 0) == 0) {
+        SetBuildProgress(5);
+        RaiseBuildStageCap(8);
+    } else if (raw.rfind(L"[PHASE 2/5]", 0) == 0) {
+        SetBuildProgress(8);
+        RaiseBuildStageCap(14);
+    } else if (raw.rfind(L"[PHASE 3/5]", 0) == 0) {
+        SetBuildProgress(14);
+        RaiseBuildStageCap(30);
+    } else if (raw.rfind(L"[LIFTER] ", 0) == 0) {
+        const BuildProgressFraction f = ParseProgressFraction(raw, 9);
+        if (f.done >= 0 && f.total > 0) {
+            SetBuildProgress(14 + std::min(16, 16 * f.done / f.total));
+        }
+    } else if (raw.rfind(L"[PHASE 4/5]", 0) == 0) {
+        SetBuildProgress(31);
+        RaiseBuildStageCap(34);
+    } else if (raw.rfind(L"[PHASE 5/5]", 0) == 0) {
+        SetBuildProgress(35);
+        RaiseBuildStageCap(36);
+    } else if (g_InCodeBuild.load() && raw.rfind(L"[", 0) == 0) {
+        const BuildProgressFraction f = ParseProgressFraction(raw, 1);
+        if (f.done >= 0 && f.total > 0) {
+            SetBuildProgress(50 + std::min(45, 45 * f.done / f.total));
+        }
+    }
+}
+
 static void FlushConsoleQueueNow() {
     std::queue<std::wstring> pending;
     {
@@ -1721,13 +1645,14 @@ static void FlushConsoleQueueNow() {
         pending.swap(g_LogQueue);
         g_LogMessagePending = false;
     }
-    bool changed = false;
     while (!pending.empty()) {
-        g_LogLines.push_back(NormalizeLogLine(pending.front()));
+        const std::wstring& raw = pending.front();
+        UpdateProgressFromLogLine(raw);
+        LogEntry entry = NormalizeLogLine(raw);
+        if (entry.level == BuildLogLevel::Error) g_ShowCopyButton = true;
+        g_LogLines.push_back(std::move(entry));
         pending.pop();
-        changed = true;
     }
-    if (changed) ++g_LogVersion;
 }
 
 static void ClearConsoleNow() {
@@ -1738,9 +1663,8 @@ static void ClearConsoleNow() {
         g_LogMessagePending = false;
     }
     g_LogLines.clear();
-    ++g_LogVersion;
-    g_LogScroll = 0;
-    g_LogFollow = true;
+    g_ShowCopyButton = false;
+    ResetBuildProgress();
 }
 
 static void CopyConsole() {
@@ -1869,7 +1793,7 @@ static bool IsSupportedWiiInput(const std::filesystem::path& p) {
 }
 
 // Esegue il ricompilatore statico dentro la GUI (nessun wiirecomp.exe esterno da avviare)
-// e riversa l'output nella console dell'interfaccia riga per riga.
+// e raccoglie l'output riga per riga nel log (usato per percentuale e Copia log).
 class GuiLogStreambuf : public std::streambuf {
 public:
     GuiLogStreambuf() = default;
@@ -1924,6 +1848,8 @@ void CompilationTask(std::wstring dolPathStr) {
     std::filesystem::path dolPath(dolPathStr);
     std::filesystem::path root = g_ProjectRoot;
     BuildLog log(root);
+    SetBuildProgress(2);
+    RaiseBuildStageCap(4);
 
     AppendConsoleLog(L"============================================================");
     AppendConsoleLog(L"  AVVIO PIPELINE DI RICOMPILAZIONE WIIRECOMP");
@@ -1951,6 +1877,8 @@ void CompilationTask(std::wstring dolPathStr) {
         AppendConsoleLog(L"[STEP 1/3] OK! File " + outputStem + L".cpp generato con successo" +
                          (ec ? L"." : L" (" + std::to_wstring((unsigned long long)sz) + L" byte)."));
     }
+    SetBuildProgress(36);
+    RaiseBuildStageCap(38);
 
     // 3. Collegamento risorse disco: sidecar per eseguibile (<stem>.game_path.txt) per
     //    .wbfs/.iso/.rvz oppure copia in build/Release/<stem>.dol per .dol.
@@ -1989,9 +1917,13 @@ void CompilationTask(std::wstring dolPathStr) {
     } catch (const std::exception& e) {
         AppendConsoleLog(L"[ATTENZIONE] Preparazione percorso gioco: " + std::wstring(e.what(), e.what() + strlen(e.what())));
     }
+    SetBuildProgress(40);
+    RaiseBuildStageCap(43);
 
     // 4. Configurazione CMake se la build non e' mai stata generata (workspace integrato o repo vergine)
     std::wstring cmakeExe = FindCMakeExe();
+    SetBuildProgress(44);
+    RaiseBuildStageCap(48);
     if (!std::filesystem::exists(root / "build" / "CMakeCache.txt")) {
         AppendConsoleLog(L"");
         AppendConsoleLog(L"[STEP 0] Configurazione CMake del progetto (una tantum, richiede CMake + compilatore)...");
@@ -2030,12 +1962,15 @@ void CompilationTask(std::wstring dolPathStr) {
             return;
         }
     }
+    SetBuildProgress(49);
+    RaiseBuildStageCap(50);
 
     // 5. Compilazione C++ con CMake / MSBuild in Release
     AppendConsoleLog(L"");
     AppendConsoleLog(L"[STEP 3/3] Compilazione eseguibile nativo " + outputStem + L".exe con CMake / DirectX 12 (parallela su " + std::to_wstring(LogicalCoreCount()) + L" core)...");
     AppendConsoleLog(L"[INFO] Processi paralleli attivi: " + std::to_wstring(LogicalCoreCount()) + L" core logici;");
-    AppendConsoleLog(L"[INFO] Uscita di compilazione in tempo reale in basso (ogni comando per-core e' tracciato).");
+    SetBuildProgress(50);
+    RaiseBuildStageCap(95);
     std::wstring cmdBuildGame = L"\"" + cmakeExe + L"\" --build build --config Release --verbose --parallel " + std::to_wstring(LogicalCoreCount()) + L" --target Game_Native";
     std::error_code ec;
     for (const wchar_t* solution : {L"WiiUniversalRecompiler.sln", L"WiiUniversalRecompiler.slnx",
@@ -2046,11 +1981,16 @@ void CompilationTask(std::wstring dolPathStr) {
         }
     }
 
-    if (!LogAndRun(L"[BUILD]", cmdBuildGame, root)) {
+    g_InCodeBuild.store(true);
+    const bool buildOk = LogAndRun(L"[BUILD]", cmdBuildGame, root);
+    g_InCodeBuild.store(false);
+    if (!buildOk) {
         AppendConsoleLog(L"[FATALE] Compilazione C++ di " + outputStem + L".exe fallita!");
         PostMessageW(g_hWndMain, WM_APP_BUILD_DONE, FALSE, 0);
         return;
     }
+    SetBuildProgress(98);
+    RaiseBuildStageCap(99);
 
     std::filesystem::path builtExe = root / "build" / "Release" / (outputStem + L".exe");
     {
@@ -2104,11 +2044,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_hBtnUpdateCancel = CreateWindowW(L"BUTTON", L"Annulla",
                 WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
                 hwnd, (HMENU)IDC_UPDATE_CANCEL, g_hInstance, nullptr);
+            // Tasto Copia log: creato nascosto, mostrato da UpdateUiState solo dopo errori.
+            g_hBtnCopyLog = CreateWindowW(L"BUTTON", L"Copia log",
+                WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
+                hwnd, (HMENU)IDC_LOG_COPY, g_hInstance, nullptr);
             SetWindowSubclass(g_hBtnBrowse, ButtonSubclassProc, IDC_BTN_BROWSE, 0);
             SetWindowSubclass(g_hBtnCompile, ButtonSubclassProc, IDC_BTN_COMPILE, 0);
             SetWindowSubclass(g_hBtnRun, ButtonSubclassProc, IDC_BTN_RUN, 0);
             SetWindowSubclass(g_hBtnUpdate, ButtonSubclassProc, IDC_CHECK_UPDATES, 0);
             SetWindowSubclass(g_hBtnUpdateCancel, ButtonSubclassProc, IDC_UPDATE_CANCEL, 0);
+            SetWindowSubclass(g_hBtnCopyLog, ButtonSubclassProc, IDC_LOG_COPY, 0);
             ApplyUiFonts();
 
             // Abilita Drag and Drop
@@ -2292,7 +2237,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DRAWITEM: {
             const int id = (int)wParam;
             if (id == IDC_BTN_BROWSE || id == IDC_BTN_COMPILE || id == IDC_BTN_RUN ||
-                id == IDC_CHECK_UPDATES || id == IDC_UPDATE_CANCEL) {
+                id == IDC_CHECK_UPDATES || id == IDC_UPDATE_CANCEL || id == IDC_LOG_COPY) {
                 DrawOwnerButton(reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
                 return TRUE;
             }
@@ -2322,12 +2267,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             int id = LOWORD(wParam);
             if (UpdateOverlayVisible()) {
                 // Durante download/verifica/installazione i comandi su output e aggiornamenti sono bloccati.
-                if (id == IDC_LOG_COPY || id == IDC_LOG_CLEAR || id == IDC_CHECK_UPDATES) return 0;
+                if (id == IDC_LOG_COPY || id == IDC_CHECK_UPDATES) return 0;
             }
-            if (id == IDC_LOG_COPY) { CopyConsole(); return 0; }
-            if (id == IDC_LOG_CLEAR) {
-                ClearConsoleNow();
-                InvalidateRect(hwnd, nullptr, FALSE);
+            if (id == IDC_LOG_COPY) {
+                if (g_ShowCopyButton && !g_Compiling) CopyConsole();
                 return 0;
             }
             if (id == IDC_UPDATE_CANCEL) {
@@ -2392,16 +2335,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     return 0;
                 }
 
-                // Avvio pipeline: barra indeterminata e scelta file bloccata.
+                // Avvio pipeline: avanzamento percentuale e scelta file bloccata.
                 g_Compiling = true;
                 g_AutoSelectedFallback = false;
                 g_RunReady = false;
                 g_StatusText = L"Compilazione in corso...";
                 g_StatusKind = StatusKind::Info;
-                g_MarqueePos = 0;
                 ClearConsoleNow();
+                SetBuildProgress(1);
+                RaiseBuildStageCap(3);
+                g_BuildTick = 0;
+                g_LastTimerProgress = -1;
                 SetWindowTextW(g_hBtnCompile, L"Compilazione...");
-                if (!g_MarqueeTimer) g_MarqueeTimer = SetTimer(hwnd, IDT_MARQUEE, 30, nullptr);
+                if (!g_BuildTimer) g_BuildTimer = SetTimer(hwnd, IDT_BUILD_PROGRESS, 100, nullptr);
                 UpdateUiState();
 
                 if (g_WorkerThread.joinable()) {
@@ -2446,23 +2392,21 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
 
         case WM_TIMER: {
-            if (wParam == IDT_MARQUEE && g_Compiling) {
-                g_MarqueePos += std::max(1, Dp(8));
-                if (g_MarqueePos > 1000000) g_MarqueePos = 0;
-                const UiLayout L = ComputeLayout(hwnd);
-                RECT pr = L.marquee;
-                InflateRect(&pr, 0, Dp(2));
-                InvalidateRect(hwnd, &pr, FALSE);
+            if (wParam == IDT_BUILD_PROGRESS && g_Compiling) {
+                if (++g_BuildTick >= 20) {
+                    g_BuildTick = 0;
+                    const int cur = g_BuildProgress.load();
+                    const int cap = g_BuildStageCap.load();
+                    if (cur < cap) SetBuildProgress(cur + 1);
+                }
+                const int now = g_BuildProgress.load();
+                if (now != g_LastTimerProgress) {
+                    g_LastTimerProgress = now;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
                 return 0;
             }
             return DefWindowProcW(hwnd, msg, wParam, lParam);
-        }
-
-        case WM_MOUSEWHEEL: {
-            if (UpdateOverlayVisible()) return 0;
-            const int delta = (short)HIWORD(wParam);
-            ScrollLog(hwnd, -delta * 3 / WHEEL_DELTA);
-            return 0;
         }
 
         case WM_CONTEXTMENU: {
@@ -2479,10 +2423,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             HMENU menu = CreatePopupMenu();
             if (!menu) return 0;
-            const bool canCopy = !g_LogLines.empty();
+            const bool canCopy = g_ShowCopyButton && !g_Compiling;
             const bool canUpdate = !g_Compiling && !g_UpdateBusy && !g_UpdateThread.joinable();
-            AppendMenuW(menu, MF_STRING | (canCopy ? 0 : MF_GRAYED), IDC_LOG_COPY, L"Copia output\tCtrl+C");
-            AppendMenuW(menu, MF_STRING, IDC_LOG_CLEAR, L"Pulisci output");
+            AppendMenuW(menu, MF_STRING | (canCopy ? 0 : MF_GRAYED), IDC_LOG_COPY, L"Copia log\tCtrl+C");
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING | (canUpdate ? 0 : MF_GRAYED), IDC_CHECK_UPDATES, L"Controlla aggiornamenti");
             SetForegroundWindow(hwnd);
@@ -2495,6 +2438,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_APP_APPEND_LOG: {
             FlushConsoleQueueNow();
+            if (!g_Compiling && g_ShowCopyButton && g_hBtnCopyLog && !IsWindowVisible(g_hBtnCopyLog)) {
+                UpdateUiState();
+            }
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -2578,12 +2524,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_APP_BUILD_DONE: {
             BOOL ok = (BOOL)wParam;
             g_Compiling = false;
-            if (g_MarqueeTimer) {
-                KillTimer(hwnd, IDT_MARQUEE);
-                g_MarqueeTimer = 0;
+            if (g_BuildTimer) {
+                KillTimer(hwnd, IDT_BUILD_PROGRESS);
+                g_BuildTimer = 0;
             }
             SetWindowTextW(g_hBtnCompile, L"Ricompila in EXE");
             if (ok) {
+                SetBuildProgress(100);
+                RaiseBuildStageCap(100);
                 g_LastBuiltExe = g_SelectedDolPath.empty()
                     ? std::filesystem::path()
                     : DerivedGameExe(g_ProjectRoot, std::filesystem::path(g_SelectedDolPath));
@@ -2591,8 +2539,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 g_StatusText = L"Compilazione completata: avvia gioco.";
                 g_StatusKind = StatusKind::Success;
             } else {
+                g_ShowCopyButton = true;
+                g_BuildStageCap.store(g_BuildProgress.load());
                 g_RunReady = false;
-                g_StatusText = L"Compilazione non riuscita: controlla l'output qui sotto.";
+                g_StatusText = L"Compilazione non riuscita: usa Copia log per i dettagli.";
                 g_StatusKind = StatusKind::Error;
             }
             UpdateUiState();
@@ -2603,9 +2553,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_UpdateCancel.store(true);
             if (g_UpdateThread.joinable()) g_UpdateThread.join();
             RemoveUpdateTempFiles();
-            if (g_MarqueeTimer) {
-                KillTimer(hwnd, IDT_MARQUEE);
-                g_MarqueeTimer = 0;
+            if (g_BuildTimer) {
+                KillTimer(hwnd, IDT_BUILD_PROGRESS);
+                g_BuildTimer = 0;
             }
             g_hWndMain = nullptr;
             if (g_WorkerThread.joinable()) {

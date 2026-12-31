@@ -8,7 +8,6 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QProgressBar>
-#include <QTextEdit>
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QTimer>
@@ -27,12 +26,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDesktopServices>
-#include <QTextCursor>
-#include <QTextCharFormat>
 #include <QCloseEvent>
 #include <QClipboard>
-#include <QScrollBar>
-#include <QFont>
 #include <QPainter>
 #include <QPixmap>
 #include <QPen>
@@ -75,6 +70,51 @@ std::queue<QString> g_LogQueue;
 std::ofstream g_BuildLog;
 std::atomic<bool> g_BuildDone{false};
 std::atomic<bool> g_BuildOk{false};
+std::atomic<int> g_BuildProgress{0};
+std::atomic<int> g_BuildStageCap{0};
+std::atomic<bool> g_InCodeBuild{false};
+
+void SetBuildProgress(int percent) {
+    const int p = std::clamp(percent, 0, 100);
+    int cur = g_BuildProgress.load();
+    while (cur < p && !g_BuildProgress.compare_exchange_weak(cur, p)) {}
+}
+
+void RaiseBuildStageCap(int cap) {
+    int cur = g_BuildStageCap.load();
+    while (cur < cap && !g_BuildStageCap.compare_exchange_weak(cur, cap)) {}
+}
+
+void UpdateProgressFromLogLine(const QString& raw, bool compiling) {
+    if (!compiling) return;
+    const std::wstring w = raw.toStdWString();
+    if (w.rfind(L"[PHASE 1/5]", 0) == 0) {
+        SetBuildProgress(5);
+        RaiseBuildStageCap(8);
+    } else if (w.rfind(L"[PHASE 2/5]", 0) == 0) {
+        SetBuildProgress(8);
+        RaiseBuildStageCap(14);
+    } else if (w.rfind(L"[PHASE 3/5]", 0) == 0) {
+        SetBuildProgress(14);
+        RaiseBuildStageCap(30);
+    } else if (w.rfind(L"[LIFTER] ", 0) == 0) {
+        const BuildProgressFraction f = ParseProgressFraction(w, 9);
+        if (f.done >= 0 && f.total > 0) {
+            SetBuildProgress(14 + std::min(16, 16 * f.done / f.total));
+        }
+    } else if (w.rfind(L"[PHASE 4/5]", 0) == 0) {
+        SetBuildProgress(31);
+        RaiseBuildStageCap(34);
+    } else if (w.rfind(L"[PHASE 5/5]", 0) == 0) {
+        SetBuildProgress(35);
+        RaiseBuildStageCap(36);
+    } else if (g_InCodeBuild.load() && w.rfind(L"[", 0) == 0) {
+        const BuildProgressFraction f = ParseProgressFraction(w, 1);
+        if (f.done >= 0 && f.total > 0) {
+            SetBuildProgress(50 + std::min(45, 45 * f.done / f.total));
+        }
+    }
+}
 
 void AppendConsoleLog(const QString& line) {
     std::lock_guard<std::mutex> lock(g_LogMutex);
@@ -421,6 +461,8 @@ bool RunProcessCapture(const QString& program, const QStringList& args, const st
 void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cmakeExe) {
     const std::filesystem::path dolPath(dolPathStr.toStdString());
     BuildLog log(root);
+    SetBuildProgress(2);
+    RaiseBuildStageCap(4);
 
     AppendConsoleLog(QStringLiteral("============================================================"));
     AppendConsoleLog(QStringLiteral("  AVVIO PIPELINE DI RICOMPILAZIONE WIIRECOMP"));
@@ -448,6 +490,8 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
         AppendConsoleLog(QStringLiteral("[STEP 1/3] OK! File ") + QString::fromStdString(outputStem + ".cpp") + QStringLiteral(" generato con successo") +
                          (ec ? QStringLiteral(".") : QStringLiteral(" (%1 byte).").arg((qulonglong)sz)));
     }
+    SetBuildProgress(36);
+    RaiseBuildStageCap(38);
 
     AppendConsoleLog(QStringLiteral(""));
     const QString extLower = QFileInfo(dolPathStr).suffix().toLower();
@@ -486,7 +530,11 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
     } catch (const std::exception& e) {
         AppendConsoleLog(QStringLiteral("[ATTENZIONE] Preparazione percorso gioco: ") + QString::fromUtf8(e.what()));
     }
+    SetBuildProgress(40);
+    RaiseBuildStageCap(43);
 
+    SetBuildProgress(44);
+    RaiseBuildStageCap(48);
     if (!std::filesystem::exists(root / "build" / "CMakeCache.txt")) {
         AppendConsoleLog(QStringLiteral(""));
         AppendConsoleLog(QStringLiteral("[STEP 0] Configurazione CMake del progetto (una tantum, richiede CMake + compilatore)..."));
@@ -512,6 +560,8 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
             return;
         }
     }
+    SetBuildProgress(49);
+    RaiseBuildStageCap(50);
 
     AppendConsoleLog(QStringLiteral(""));
     AppendConsoleLog(QStringLiteral("[STEP 3/3] Compilazione eseguibile nativo Linux (ELF x86_64) ") +
@@ -522,12 +572,19 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
         QStringLiteral("--verbose"), QStringLiteral("--parallel"), QString::number(LogicalCoreCount()),
         QStringLiteral("--target"), QStringLiteral("Game_Native")
     };
-    if (!RunProcessCapture(cmakeExe, buildArgs, root)) {
+    SetBuildProgress(50);
+    RaiseBuildStageCap(95);
+    g_InCodeBuild.store(true);
+    const bool built = RunProcessCapture(cmakeExe, buildArgs, root);
+    g_InCodeBuild.store(false);
+    if (!built) {
         AppendConsoleLog(QStringLiteral("[FATALE] Compilazione C++ di ") + QString::fromStdString(outputStem) + QStringLiteral(" fallita!"));
         g_BuildOk.store(false);
         g_BuildDone.store(true);
         return;
     }
+    SetBuildProgress(98);
+    RaiseBuildStageCap(99);
 
     const std::filesystem::path builtExe = root / "build" / "Release" / outputStem;
     {
@@ -750,52 +807,35 @@ private:
         root->addLayout(actionRow);
 
         progress_ = new QProgressBar(central);
-        progress_->setRange(0, 0);
+        progress_->setRange(0, 100);
+        progress_->setValue(0);
         progress_->setTextVisible(false);
-        progress_->setFixedHeight(6);
-        progress_->setVisible(false);
+        progress_->setFixedHeight(5);
         root->addWidget(progress_);
 
-        auto* separator = new QFrame(central);
-        separator->setFixedHeight(1);
-        separator->setStyleSheet(QStringLiteral("QFrame { background:#222429; border:none; }"));
-        root->addWidget(separator);
-
-        auto* logToolbar = new QHBoxLayout();
-        logToolbar->setSpacing(8);
-        auto* logCaption = new QLabel(QStringLiteral("Output"), central);
-        logCaption->setStyleSheet(QStringLiteral("color:#ECECEE; font-size:11pt; font-weight:600;"));
-        logToolbar->addWidget(logCaption);
-        logToolbar->addStretch(1);
-        auto makeFilter = [&](const QString& text, BuildLogLevel level) {
-            auto* b = new QPushButton(text, central);
-            b->setCheckable(true);
-            b->setChecked(true);
-            b->setStyleSheet(QStringLiteral("QPushButton { background:#17181C; border:1px solid #2A2D33; border-radius:8px; color:#ECECEE; padding:5px 10px; } QPushButton:checked { background:#ECECEE; color:#0C0D0F; border-color:#ECECEE; }"));
-            connect(b, &QPushButton::toggled, this, [this, level](bool on) { setLevelEnabled(level, on); });
-            logToolbar->addWidget(b);
-        };
-        makeFilter(QStringLiteral("Info"), BuildLogLevel::Info);
-        makeFilter(QStringLiteral("Warning"), BuildLogLevel::Warning);
-        makeFilter(QStringLiteral("Errori"), BuildLogLevel::Error);
-        auto* copyBtn = new QPushButton(QStringLiteral("Copia log"), central);
-        auto* clearBtn = new QPushButton(QStringLiteral("Pulisci log"), central);
-        logToolbar->addWidget(copyBtn);
-        logToolbar->addWidget(clearBtn);
-        logToolbar->addWidget(updateBtn_);
-        root->addLayout(logToolbar);
-        connect(copyBtn, &QPushButton::clicked, this, [this]() {
+        auto* outputToolbar = new QHBoxLayout();
+        outputToolbar->setSpacing(8);
+        auto* outputCaption = new QLabel(QStringLiteral("Output"), central);
+        outputCaption->setStyleSheet(QStringLiteral("color:#ECECEE; font-size:11pt; font-weight:600;"));
+        outputToolbar->addWidget(outputCaption);
+        outputToolbar->addStretch(1);
+        copyLogButton_ = new QPushButton(QStringLiteral("Copia log"), central);
+        copyLogButton_->setVisible(false);
+        outputToolbar->addWidget(copyLogButton_);
+        outputToolbar->addWidget(updateBtn_);
+        root->addLayout(outputToolbar);
+        connect(copyLogButton_, &QPushButton::clicked, this, [this]() {
+            if (!showCopyButton_ || compiling_) return;
             flushLogQueue();
-            const QString text = visibleText();
+            const QString text = fullLogText();
             if (!text.isEmpty()) QApplication::clipboard()->setText(text);
         });
-        connect(clearBtn, &QPushButton::clicked, this, [this]() { clearLog(); });
 
-        logView_ = new QTextEdit(central);
-        logView_->setReadOnly(true);
-        logView_->setFont(QFont(QStringLiteral("monospace"), 10));
-        logView_->setStyleSheet(QStringLiteral("QTextEdit { background:#0C0D0F; color:#ECECEE; border:none; padding:0px; selection-background-color:#2A2D33; }"));
-        root->addWidget(logView_, 1);
+        percentLabel_ = new QLabel(QStringLiteral("0%"), central);
+        percentLabel_->setAlignment(Qt::AlignCenter);
+        percentLabel_->setStyleSheet(QStringLiteral("color:#ECECEE; font-size:48px; font-weight:600; border:none;"));
+        root->addWidget(percentLabel_);
+        root->addStretch(1);
 
         auto* footerRow = new QHBoxLayout();
         auto* footerLeft = new QLabel(QStringLiteral("Ricompilazione statica Wii \u2192 Linux (AOT)"), central);
@@ -814,20 +854,24 @@ private:
             "QPushButton:hover { background:#1F2125; border-color:#30333A; }"
             "QPushButton:pressed { background:#101114; }"
             "QPushButton:disabled { color:#62656D; background:#17181C; border-color:#222429; }"
-            "QProgressBar { border:1px solid #222429; border-radius:3px; background:#121316; }"
-            "QProgressBar::chunk { background:#91C9DB; border-radius:3px; }"
-            "QScrollBar:vertical { background:transparent; width:10px; margin:0; }"
-            "QScrollBar::handle:vertical { background:#2D3037; min-height:24px; border-radius:4px; }"
-            "QScrollBar::handle:vertical:hover { background:#30333A; }"
-            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }"
-            "QScrollBar:horizontal { background:transparent; height:10px; margin:0; }"
-            "QScrollBar::handle:horizontal { background:#2D3037; min-height:24px; border-radius:4px; }"
-            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }"));
+            "QProgressBar { border:none; border-radius:0px; background:#222429; }"
+            "QProgressBar::chunk { background:#91C9DB; border-radius:0px; }"));
     }
 
     void tick() {
         flushLogQueue();
+        if (compiling_) {
+            if (++progressTick_ >= 50) {
+                progressTick_ = 0;
+                const int cur = g_BuildProgress.load();
+                const int cap = g_BuildStageCap.load();
+                if (cur < cap) SetBuildProgress(cur + 1);
+            }
+        }
         if (g_BuildDone.exchange(false)) finishBuild(g_BuildOk.load());
+        if (!compiling_ && showCopyButton_ && copyLogButton_ && !copyLogButton_->isVisible()) updateProgressUi();
+        const int now = g_BuildProgress.load();
+        if (now != shownProgress_) updateProgressUi();
     }
 
     void flushLogQueue() {
@@ -839,50 +883,11 @@ private:
         while (!pending.empty()) {
             const QString text = pending.front();
             pending.pop();
+            UpdateProgressFromLogLine(text, compiling_);
             const BuildLogLevel level = ClassifyBuildLogLine(text.toStdWString());
             lines_.push_back({text, level});
-            if (levelEnabled(level)) appendLineToView(text, level, false);
+            if (level == BuildLogLevel::Error) showCopyButton_ = true;
         }
-    }
-
-    bool levelEnabled(BuildLogLevel level) const {
-        return (levels_ & (unsigned)level) != 0;
-    }
-
-    void setLevelEnabled(BuildLogLevel level, bool on) {
-        if (on) levels_ |= (unsigned)level;
-        else levels_ &= ~(unsigned)level;
-        rebuildView();
-    }
-
-    void appendLineToView(const QString& text, BuildLogLevel level, bool forceScroll) {
-        if (!logView_) return;
-        QTextEdit* view = logView_;
-        auto* bar = view->verticalScrollBar();
-        const bool atBottom = forceScroll || (bar->value() >= bar->maximum() - 4);
-        QTextCharFormat fmt;
-        switch (level) {
-            case BuildLogLevel::Warning: fmt.setForeground(QColor(166, 158, 140)); break;
-            case BuildLogLevel::Error: fmt.setForeground(QColor(208, 134, 134)); break;
-            default: fmt.setForeground(QColor(139, 141, 148)); break;
-        }
-        QTextCursor cursor(view->document());
-        cursor.movePosition(QTextCursor::End);
-        if (!view->document()->isEmpty()) cursor.insertText(QStringLiteral("\n"), fmt);
-        cursor.insertText(text, fmt);
-        if (atBottom) {
-            bar->setValue(bar->maximum());
-        }
-    }
-
-    void rebuildView() {
-        if (!logView_) return;
-        logView_->clear();
-        for (const auto& line : lines_) {
-            if (levelEnabled(line.level)) appendLineToView(line.text, line.level, true);
-        }
-        auto* bar = logView_->verticalScrollBar();
-        bar->setValue(bar->maximum());
     }
 
     void clearLog() {
@@ -892,13 +897,34 @@ private:
             g_LogQueue.swap(empty);
         }
         lines_.clear();
-        if (logView_) logView_->clear();
+        showCopyButton_ = false;
+        g_BuildProgress.store(0);
+        g_BuildStageCap.store(0);
+        g_InCodeBuild.store(false);
+        shownProgress_ = -1;
     }
 
-    QString visibleText() const {
+    QString fullLogText() const {
         QStringList out;
-        for (const auto& line : lines_) if (levelEnabled(line.level)) out.append(line.text);
+        for (const auto& line : lines_) out.append(line.text);
         return out.join(QStringLiteral("\n"));
+    }
+
+    void updateProgressUi() {
+        const int pct = std::clamp(g_BuildProgress.load(), 0, 100);
+        shownProgress_ = pct;
+        if (progress_) progress_->setValue(pct);
+        if (percentLabel_) {
+            percentLabel_->setText(QString::number(pct) + QLatin1Char('%'));
+            percentLabel_->setStyleSheet(showCopyButton_ && !compiling_
+                ? QStringLiteral("color:#D46A6A; font-size:48px; font-weight:600; border:none;")
+                : QStringLiteral("color:#ECECEE; font-size:48px; font-weight:600; border:none;"));
+        }
+        if (copyLogButton_) {
+            const bool showCopy = showCopyButton_ && !compiling_;
+            copyLogButton_->setVisible(showCopy);
+            copyLogButton_->setEnabled(showCopy);
+        }
     }
 
     void setStatus(const QString& text, const char* color) {
@@ -913,13 +939,18 @@ private:
         runBtn_->setEnabled(!compiling_ && !updateBusy_ && runReady_ && !lastBuiltExe_.empty() &&
                             std::filesystem::exists(lastBuiltExe_));
         updateBtn_->setEnabled(!compiling_ && !updateBusy_);
-        progress_->setVisible(compiling_);
+        updateProgressUi();
     }
 
     void setSelectedFile(const QString& path) {
         selectedPath_ = path;
         autoSelectedFallback_ = false;
         runReady_ = false;
+        showCopyButton_ = false;
+        g_BuildProgress.store(0);
+        g_BuildStageCap.store(0);
+        g_InCodeBuild.store(false);
+        shownProgress_ = -1;
         lastBuiltExe_.clear();
         if (hasRepoSources_ && HasSelectedFileQ(selectedPath_)) {
             const std::filesystem::path gameExe =
@@ -1008,6 +1039,9 @@ private:
         runReady_ = false;
         setStatus(QStringLiteral("Compilazione in corso..."), "#91C9DB");
         clearLog();
+        SetBuildProgress(1);
+        RaiseBuildStageCap(3);
+        progressTick_ = 0;
         updateUiState();
         g_BuildDone.store(false);
         g_BuildOk.store(false);
@@ -1018,14 +1052,18 @@ private:
         if (workerThread_.joinable()) workerThread_.join();
         compiling_ = false;
         if (ok) {
+            SetBuildProgress(100);
+            RaiseBuildStageCap(100);
             lastBuiltExe_ = selectedPath_.isEmpty()
                 ? std::filesystem::path()
                 : DerivedGameExe(projectRoot_, std::filesystem::path(selectedPath_.toStdString()));
             runReady_ = !lastBuiltExe_.empty() && std::filesystem::exists(lastBuiltExe_);
             setStatus(QStringLiteral("Compilazione completata: avvia gioco."), "#91C9DB");
         } else {
+            showCopyButton_ = true;
+            g_BuildStageCap.store(g_BuildProgress.load());
             runReady_ = false;
-            setStatus(QStringLiteral("Compilazione non riuscita: controlla l'output qui sotto."), "#D46A6A");
+            setStatus(QStringLiteral("Compilazione non riuscita: usa Copia log per i dettagli."), "#D46A6A");
         }
         updateUiState();
     }
@@ -1114,8 +1152,10 @@ private:
     bool runReady_ = false;
     bool updateBusy_ = false;
     quint64 lastDiscScanTick_ = 0;
-    unsigned levels_ = 7;
     std::vector<LogLine> lines_;
+    bool showCopyButton_ = false;
+    int progressTick_ = 0;
+    int shownProgress_ = -1;
     std::thread workerThread_;
     QTimer* logTimer_ = nullptr;
     QTimer* discTimer_ = nullptr;
@@ -1123,7 +1163,8 @@ private:
     QLabel* formatLabel_ = nullptr;
     QLabel* statusLabel_ = nullptr;
     QProgressBar* progress_ = nullptr;
-    QTextEdit* logView_ = nullptr;
+    QLabel* percentLabel_ = nullptr;
+    QPushButton* copyLogButton_ = nullptr;
     QPushButton* browseBtn_ = nullptr;
     QPushButton* compileBtn_ = nullptr;
     QPushButton* runBtn_ = nullptr;

@@ -596,12 +596,14 @@ wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_fi
 **Interfaccia**
 
 - Windows: pulsanti `Sfoglia file`, `Ricompila in EXE`, `Avvia gioco`, `Controlla aggiornamenti`,
-  `Annulla`; filtro log `Info`/`Warning`/`Errori`; `Copia output` (`Ctrl+C`) e `Pulisci output`;
-  etichette file `.wbfs · .iso · .rvz · .dol`. Il log di build è scritto in
-  `logs/compilazione-<timestamp>-<pid>.log`; gli altri messaggi sono catturati nel pannello log.
+  `Annulla`; l'area output mostra solo la percentuale di completamento con barra proporzionale;
+  etichette file `.wbfs · .iso · .rvz · .dol`. Il log completo di build è scritto in
+  `logs/compilazione-<timestamp>-<pid>.log` e tenuto in memoria; `Copia log` (`Ctrl+C`),
+  nello stile di Studio, compare solo dopo errori o build fallita.
 - Linux (Qt 6): pulsanti `Sfoglia file`, `Ricompila nativo Linux`, `Avvia gioco`,
-  `Controlla aggiornamenti`; stessi filtri `Info`/`Warning`/`Errori`, `Copia log` e
-  `Pulisci log`; il log di build resta solo nel pannello (nessun file su disco).
+  `Controlla aggiornamenti`; l'area output mostra solo la percentuale di completamento con
+  barra proporzionale; il log completo resta in memoria e `Copia log` compare solo dopo
+  errori o build fallita.
 - Entrambe accettano `.dol`, `.wbfs`, `.iso`, `.rvz`, device disco, drag&drop e un percorso come
   primo argomento della riga di comando.
 
