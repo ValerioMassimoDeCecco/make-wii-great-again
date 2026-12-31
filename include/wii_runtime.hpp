@@ -18,6 +18,9 @@
 #include <iostream>
 #include <mutex>
 #include <unordered_map>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include "wii_types.hpp"
 #include "gx_fifo.hpp"
 #include "ios_ipc.hpp"
@@ -29,6 +32,39 @@
 #include "ppc_fpu.hpp"
 
 namespace WiiPort {
+
+inline std::string RuntimeSelfExePath() {
+#ifdef _WIN32
+    char buf[32768];
+    DWORD n = GetModuleFileNameA(nullptr, buf, (DWORD)sizeof(buf));
+    if (n == 0 || n >= (DWORD)sizeof(buf)) return {};
+    return std::string(buf, (size_t)n);
+#else
+    char buf[4096];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0) return {};
+    return std::string(buf, (size_t)n);
+#endif
+}
+
+inline std::string RuntimePathDir(const std::string& path) {
+    const size_t pos = path.find_last_of("/\\");
+    return (pos == std::string::npos) ? std::string() : path.substr(0, pos);
+}
+
+inline std::string RuntimePathStem(const std::string& path) {
+    const size_t slash = path.find_last_of("/\\");
+    const size_t start = (slash == std::string::npos) ? 0 : slash + 1;
+    const size_t dot = path.find_last_of('.');
+    const size_t end = (dot == std::string::npos || dot < start) ? path.size() : dot;
+    return path.substr(start, end - start);
+}
+
+inline std::string RuntimeJoinPath(const std::string& dir, const std::string& name) {
+    if (dir.empty()) return name;
+    const char last = dir.back();
+    return (last == '/' || last == '\\') ? (dir + name) : (dir + "/" + name);
+}
 
 // Riserva lwarx/stwcx.: ogni store sulla stessa cache line (ignorando l'alias bit 30) la invalida.
 WII_NOINLINE inline void PPC_ClearMatchingReservationSlow(uint32_t addr) {
@@ -308,6 +344,7 @@ public:
     // Registri timing VI (Hollywood) per aspect/offset di presentazione stile Dolphin:
     // vertical timing (EQU/ACV), horizontal timing 0/1 (HLW/HBS640/HBE640), vblank odd/even (PRB/PSB).
     uint16_t viVertTiming = 0;
+    uint16_t viClock = 0;
     uint32_t viHT0 = 0, viHT1 = 0, viVBlankOdd = 0, viVBlankEven = 0;
     bool ViTimingValid() const {
         return (viHT0 & 0x3FFu) != 0 && (((viVertTiming >> 4) & 0x3FFu) != 0);
@@ -569,7 +606,10 @@ public:
         viDisplayControl = 0;
         viRefreshHz = 60;
         viBeamLines = 525;
-        viVertTiming = 0;
+        // Default NTSC 480i (EQU=6, ACV=240): cube.dol legge VI_VERT_TIMING prima
+        // di inizializzarlo e con VI_CLOCK=0 raddoppia ACV a 480.
+        viVertTiming = 0x0F06;
+        viClock = 0;
         viHT0 = viHT1 = viVBlankOdd = viVBlankEven = 0;
         viConfigured = false;
         viTopFb = viBottomFb = 0;
@@ -663,10 +703,42 @@ public:
         DolExecutable dol;
         std::vector<std::string> searchPaths = { filePath };
         Log("[RUNTIME] LoadDol: ricerca gioco (path esplicito='" + filePath + "')");
+        const std::string selfExe = RuntimeSelfExePath();
+        const std::string selfDir = RuntimePathDir(selfExe);
+        const std::string selfStem = RuntimePathStem(selfExe);
+        auto AddGamePathSidecar = [&](const std::string& dir) -> bool {
+            if (selfStem.empty()) return false;
+            const std::string txtPath = RuntimeJoinPath(dir, selfStem + ".game_path.txt");
+            std::ifstream gp(txtPath);
+            std::string savedPath;
+            if (gp.is_open() && std::getline(gp, savedPath)) {
+                if (!savedPath.empty() && savedPath.back() == '\r') savedPath.pop_back();
+                if (!savedPath.empty()) {
+                    Log("[RUNTIME] " + txtPath + " -> " + savedPath);
+                    searchPaths.push_back(savedPath);
+                    return true;
+                }
+            }
+            Log("[RUNTIME] " + txtPath + " assente o vuoto");
+            return false;
+        };
+        if (!selfStem.empty()) {
+            // Sidecar per eseguibile: evita che compilare un altro gioco sovrascriva il path
+            // condiviso game_path.txt usato dagli exe gia' costruiti.
+            bool foundSidecar = false;
+            if (!selfDir.empty()) foundSidecar = AddGamePathSidecar(selfDir);
+            if (!foundSidecar) AddGamePathSidecar("");
+        }
+        if (!selfStem.empty()) {
+            const std::string stemDol = selfStem + ".dol";
+            if (!selfDir.empty()) searchPaths.push_back(RuntimeJoinPath(selfDir, stemDol));
+            searchPaths.push_back(stemDol);
+        }
         {
             std::ifstream gp("game_path.txt");
             std::string savedPath;
             if (gp.is_open() && std::getline(gp, savedPath) && !savedPath.empty()) {
+                if (savedPath.back() == '\r') savedPath.pop_back();
                 Log("[RUNTIME] game_path.txt -> " + savedPath);
                 searchPaths.push_back(savedPath);
             } else {
@@ -1332,6 +1404,29 @@ public:
             return 1u;
         }
         if (addr == 0xCC002002) return mmioStore[0x2002 >> 1] ? (mmioStore[0x2002 >> 1] & 0xFFFFu) : 0x00000001u;
+        // VI timing e clock: rispecchiano i campi aggiornati da HandleMMIO_Write.
+        if (addr == 0xCC002000u) {
+            const uint32_t dcr = mmioStore[0x2002 >> 1] ? (mmioStore[0x2002 >> 1] & 0xFFFFu) : 0x00000001u;
+            return (width == 4u) ? (((uint32_t)viVertTiming << 16) | dcr) : (uint32_t)viVertTiming;
+        }
+        if (addr == 0xCC002004u) return (width == 4u) ? viHT0 : ((viHT0 >> 16) & 0xFFFFu);
+        if (addr == 0xCC002006u) return viHT0 & 0xFFFFu;
+        if (addr == 0xCC002008u) return (width == 4u) ? viHT1 : ((viHT1 >> 16) & 0xFFFFu);
+        if (addr == 0xCC00200Au) return viHT1 & 0xFFFFu;
+        if (addr == 0xCC00200Cu) return (width == 4u) ? viVBlankOdd : ((viVBlankOdd >> 16) & 0xFFFFu);
+        if (addr == 0xCC00200Eu) return viVBlankOdd & 0xFFFFu;
+        if (addr == 0xCC002010u) return (width == 4u) ? viVBlankEven : ((viVBlankEven >> 16) & 0xFFFFu);
+        if (addr == 0xCC002012u) return viVBlankEven & 0xFFFFu;
+        if (addr == 0xCC00201Cu || addr == 0xCC002024u) {
+            const uint32_t off = addr & 0xFFFFu;
+            const uint32_t hi = mmioStore[off >> 1] & 0xFFFFu;
+            const uint32_t lo = mmioStore[(off + 2u) >> 1] & 0xFFFFu;
+            return (width == 4u) ? ((hi << 16) | lo) : hi;
+        }
+        if (addr == 0xCC00201Eu || addr == 0xCC002026u) return mmioStore[(addr & 0xFFFFu) >> 1] & 0xFFFFu;
+        if (addr == 0xCC00206Cu) {
+            return (width == 4u) ? (((uint32_t)viClock << 16) | 1u) : (uint32_t)viClock;
+        }
         if (addr == 0xCC00206E) return 0x0001u; // VI_DTV_STATUS: component cable collegato
         // DSP Control/Status & Mailbox: modella handshake reale CPU->DSP (0xCC005000) e DSP->CPU (0xCC005004/6)
         if (addr == 0xCC005000 || addr == 0xCC005002) return 0x0000;
@@ -2871,6 +2966,7 @@ public:
             case 0xCC00200Eu: viVBlankOdd = (width == 4u) ? val : ((viVBlankOdd & 0xFFFF0000u) | (val & 0xFFFFu)); break;
             case 0xCC002010u: viVBlankEven = (width == 4u) ? val : ((viVBlankEven & 0x0000FFFFu) | ((val & 0xFFFFu) << 16)); break;
             case 0xCC002012u: viVBlankEven = (width == 4u) ? val : ((viVBlankEven & 0xFFFF0000u) | (val & 0xFFFFu)); break;
+            case 0xCC00206Cu: viClock = (uint16_t)((width == 4u) ? (val >> 16) : val); break;
             default: break;
         }
         if (addr == 0xCC00100A) {
@@ -3265,7 +3361,7 @@ public:
         if (addr == 0xCC00201C || addr == 0xCC00201E || addr == 0xCC002024 || addr == 0xCC002026) {
             const bool isTop = (addr == 0xCC00201C || addr == 0xCC00201E);
             const uint32_t base = isTop ? 0x201C : 0x2024;
-            if ((addr == 0xCC00201C || addr == 0xCC002024) && val > 0xFFFF) {
+            if ((addr == 0xCC00201C || addr == 0xCC002024) && width == 4u) {
                 // scrittura a 32 bit: spezza in due meta' da 16 bit
                 mmioStore[base >> 1]       = (uint16_t)(val >> 16);
                 mmioStore[(base + 2) >> 1] = (uint16_t)(val & 0xFFFF);
@@ -3274,7 +3370,7 @@ public:
             }
             // Decodifica su scrittura 32-bit o scrittura di una meta' se entrambe sono coerenti
             const bool isLoHalf = isTop ? (addr == 0xCC00201E) : (addr == 0xCC002026);
-            if (isLoHalf || val > 0xFFFF || (mmioStore[(base + 2) >> 1] & 0xFFFFu) != 0) {
+            if (isLoHalf || width == 4u || (mmioStore[(base + 2) >> 1] & 0xFFFFu) != 0) {
                 uint32_t hi = mmioStore[base >> 1] & 0xFFFFu;
                 uint32_t lo = mmioStore[(base + 2) >> 1] & 0xFFFFu;
                 uint32_t fbb = ((hi & 0x00FFu) << 16) | lo;

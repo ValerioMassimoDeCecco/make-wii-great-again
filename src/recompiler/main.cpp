@@ -680,7 +680,7 @@ int RunWiiRecompiler(int argc, char* argv[]) {
     out << "        if (const char* env = std::getenv(\"WII_GAME_PATH\")) gamePath = env;\n";
     out << "    }\n";
     out << "    Log(\"[PHASE] StartRecompiledGame: caricamento gioco (path='\" + gamePath + \"')...\");\n";
-    out << "    // Se gamePath e' vuoto, LoadDol usa game_path.txt (scritto dalla GUI) o boot.dol.\n";
+    out << "    // Se gamePath e' vuoto, LoadDol usa il sidecar <stem>.game_path.txt (scritto dalla GUI), game_path.txt o boot.dol.\n";
     out << "    if (!g_Memory.LoadDol(gamePath)) {\n";
     out << "        Log(\"[NATIVE] Nessun gioco caricato: passa il percorso come primo argomento, imposta WII_GAME_PATH o usa la GUI.\");\n";
     out << "        return 1;\n";

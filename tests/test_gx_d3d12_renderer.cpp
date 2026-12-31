@@ -754,7 +754,12 @@ static void testBridgeHooks() {
 
     auto data48 = makeBytes(48);
     const auto* p48 = reinterpret_cast<const uint8_t*>(data48.data());
+    CHECK(!bridge.gxUsed(), "gxUsed falso senza attivita' GX");
+    CHECK(!bridge.presentRawXfb(p48, 2, 2), "presentRawXfb rifiutato senza renderer");
+    CHECK(stats().rawPresents == 0, "nessuna presentazione raw senza renderer");
     CHECK(bridge.OnRawDraw(0x90, 0, 3, p48, data48.size()), "OnRawDraw ritorna true");
+    CHECK(bridge.gxUsed(), "gxUsed vero dopo OnRawDraw");
+    CHECK(!bridge.presentRawXfb(p48, 2, 2), "presentRawXfb disattivato con attivita' GX");
     {
         auto st = stats();
         CHECK(st.draws == 1 && st.vertices == 3 && st.pendingDraws == 1 && st.drawErrors == 0, "primo draw accodato");

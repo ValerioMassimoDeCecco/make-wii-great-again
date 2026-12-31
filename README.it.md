@@ -360,7 +360,7 @@ Valori di esempio fittizi.
 
 | Nome | Scopo | Obbligatoria | Default | Esempio |
 | :--- | :--- | :--- | :--- | :--- |
-| `WII_GAME_PATH` | Percorso del gioco se non passato come primo argomento | No | vuoto (poi `game_path.txt` / `boot.dol`) | `C:\giochi\game.dol` |
+| `WII_GAME_PATH` | Percorso del gioco se non passato come primo argomento | No | vuoto (poi `<stem>.game_path.txt` / `game_path.txt` / `<stem>.dol` / `boot.dol`) | `C:\giochi\game.dol` |
 | `WII_REL_MODULE` | Nome del modulo REL da caricare dal disco all'avvio (letto nel codice generato) | No | vuoto | `example.rel` |
 | `WII_DEINTERLACE` | Modalità deinterlace: `weave` o `bob` | No | valore di `config.ini` (`weave`) | `bob` |
 | `WII_GX_FILTER` / `WII_TEX_FILTER` | Filtro texture; `WII_GX_FILTER` ha precedenza. `fast`/`nearest`/`point`/`off` = point sampling livello 0, altro = `hw` | No | valore di `gx_filter` (`hw`) | `fast` |
@@ -406,8 +406,9 @@ Valori di esempio fittizi.
   backend applicativi.
 - **Dati locali**:
   - `config.ini` — configurazione runtime;
-  - `game_path.txt` — percorso del gioco selezionato, scritto da Studio in root e `build/Release`
-    e usato dal runtime; ignorato da Git;
+  - `<stem>.game_path.txt` - sidecar del percorso gioco per ogni eseguibile, scritto da Studio in
+    root e `build/Release` e usato dal runtime (il legacy `game_path.txt` resta come fallback);
+    ignorato da Git;
   - `nand/` — salvataggi e dati NAND mappati su cartella host nella working directory (non è
     un'immagine NAND raw);
   - `native_runtime.log` — log del runtime, troncato a ogni avvio nella working directory;
@@ -514,7 +515,7 @@ scarica gli strumenti fissati con SHA-256 e crea un AppImage tipo 2 con `AppRun`
 
 **Procedura di release**
 
-1. Aggiorna `kStudioVersion` in `src/gui/studio_version.hpp` (attuale `0.5.2`).
+1. Aggiorna `kStudioVersion` in `src/gui/studio_version.hpp` (attuale `0.5.3`).
 2. Aggiungi facoltativamente `.github/release-notes/<tag>.md` (es. `.github/release-notes/v0.5.0.md`).
 3. Crea il tag annotato `v<kStudioVersion>` sul commit e pusha commit e tag.
 4. La CI rifiuta tag diversi da `v<kStudioVersion>`, verifica che i binari contengano il commit e
@@ -607,9 +608,9 @@ wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_fi
 **Pipeline di ricompilazione**
 
 1. Esegue `wiirecomp` in-process con `--split=<numero core fisici>`.
-2. Scrive `game_path.txt` in root e in `build/Release`; per input `.dol` copia il file in
-   `build/Release/boot.dol`, per le immagini disco lascia il percorso dell'immagine in
-   `game_path.txt`.
+2. Scrive `<stem>.game_path.txt` in root e in `build/Release`; per input `.dol` copia il file in
+   `build/Release/<stem>.dol` (piu' l'alias legacy `boot.dol`), per le immagini disco lascia il
+   percorso dell'immagine in `<stem>.game_path.txt`.
 3. Configura CMake: se `build/CMakeCache.txt` manca configura con
    `-DCMAKE_BUILD_TYPE=Release -DWII_VERBOSE_BUILD_LOG=ON` (Windows prova in ordine i generatori
    Ninja, MinGW Makefiles e predefinito; Linux usa il generatore predefinito); se la cache
@@ -635,9 +636,11 @@ descritto in [Installazione](#installazione).
 ./build-linux/Release/game "/home/utente/giochi/game.rvz"
 ```
 
-**Ricerca del gioco**: `argv[1]`, poi `WII_GAME_PATH`; se vuoto `LoadDol` prova `gamePath`,
-`game_path.txt`, `boot.dol`, `./boot.dol`, `../boot.dol`, `../../boot.dol` e, solo su Windows,
-il percorso storico hardcoded `C:/Users/Valerio/Desktop/wiirecomp/boot.dol`.
+**Ricerca del gioco**: `argv[1]`, poi `WII_GAME_PATH`; se vuoto `LoadDol` prova `gamePath`, il
+sidecar per eseguibile `<stem>.game_path.txt` (cartella exe, poi directory corrente),
+`<stem>.dol` (cartella exe, poi directory corrente), il legacy `game_path.txt`, `boot.dol`,
+`./boot.dol`, `../boot.dol`, `../../boot.dol` e, solo su Windows, il percorso storico hardcoded
+`C:/Users/Valerio/Desktop/wiirecomp/boot.dol`.
 
 **Working directory**: `config.ini`, `game_path.txt`, `boot.dol`, `nand/`, `native_runtime.log` e
 `native_screenshot.bmp` sono relativi alla directory corrente. Studio avvia il gioco dalla

@@ -460,18 +460,24 @@ void CompilationTask(QString dolPathStr, std::filesystem::path root, QString cma
                 f.write(u8.data(), (std::streamsize)u8.size());
             }
         };
-        WriteGamePathFile(root / "game_path.txt");
-        WriteGamePathFile(root / "build" / "Release" / "game_path.txt");
-        AppendConsoleLog(QStringLiteral("[STEP 2/3] Scritto game_path.txt in root e build/Release: ") +
+        const std::string sidecarName = outputStem + ".game_path.txt";
+        WriteGamePathFile(root / sidecarName);
+        WriteGamePathFile(root / "build" / "Release" / sidecarName);
+        AppendConsoleLog(QStringLiteral("[STEP 2/3] Scritto ") + QString::fromStdString(sidecarName) +
+                         QStringLiteral(" in root e build/Release: ") +
                          QString::fromStdString(dolPath.string()));
         if (extLower == QStringLiteral("dol")) {
-            AppendConsoleLog(QStringLiteral("[STEP 2/3] Copia delle sezioni statiche in build/Release/boot.dol..."));
-            const std::filesystem::path destDol = root / "build" / "Release" / "boot.dol";
+            AppendConsoleLog(QStringLiteral("[STEP 2/3] Copia delle sezioni statiche in build/Release/") +
+                             QString::fromStdString(outputStem + ".dol..."));
+            const std::filesystem::path destDol = root / "build" / "Release" / (outputStem + ".dol");
             std::filesystem::copy_file(dolPath, destDol, std::filesystem::copy_options::overwrite_existing);
+            // Alias legacy usato solo dal fallback di selezione DOL della GUI.
+            std::filesystem::copy_file(dolPath, root / "build" / "Release" / "boot.dol",
+                                       std::filesystem::copy_options::overwrite_existing);
             std::error_code ec;
             const auto sz = std::filesystem::file_size(destDol, ec);
             AppendConsoleLog(QStringLiteral("[STEP 2/3] OK! File DOL aggiornato per il runtime") +
-                             (ec ? QStringLiteral(".") : QStringLiteral(" (%1 byte).").arg((qulonglong)sz)));
+                             (ec ? QStringLiteral(".") : QStringLiteral(" (%1 bytes).").arg((qulonglong)sz)));
         } else {
             AppendConsoleLog(QStringLiteral("[STEP 2/3] Immagine disco WBFS/ISO/RVZ collegata direttamente a ") +
                              QString::fromStdString(outputStem) + QStringLiteral(": ") +

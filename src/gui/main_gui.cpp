@@ -1952,7 +1952,8 @@ void CompilationTask(std::wstring dolPathStr) {
                          (ec ? L"." : L" (" + std::to_wstring((unsigned long long)sz) + L" byte)."));
     }
 
-    // 3. Collegamento risorse disco (game_path.txt per .wbfs/.iso/.rvz oppure copia in boot.dol per .dol)
+    // 3. Collegamento risorse disco: sidecar per eseguibile (<stem>.game_path.txt) per
+    //    .wbfs/.iso/.rvz oppure copia in build/Release/<stem>.dol per .dol.
     AppendConsoleLog(L"");
     std::wstring extLower = dolPath.extension().wstring();
     for (auto& ch : extLower) ch = (wchar_t)towlower(ch);
@@ -1967,13 +1968,17 @@ void CompilationTask(std::wstring dolPathStr) {
                 CloseHandle(hf);
             }
         };
-        WriteGamePathFile(root / "game_path.txt");
-        WriteGamePathFile(root / "build" / "Release" / "game_path.txt");
-        AppendConsoleLog(L"[STEP 2/3] Scritto game_path.txt in root e build/Release: " + dolPath.wstring());
+        const std::wstring sidecarName = outputStem + L".game_path.txt";
+        WriteGamePathFile(root / sidecarName);
+        WriteGamePathFile(root / "build" / "Release" / sidecarName);
+        AppendConsoleLog(L"[STEP 2/3] Scritto " + sidecarName + L" in root e build/Release: " + dolPath.wstring());
         if (extLower == L".dol") {
-            AppendConsoleLog(L"[STEP 2/3] Copia delle sezioni statiche in build/Release/boot.dol...");
-            std::filesystem::path destDol = root / "build" / "Release" / "boot.dol";
+            AppendConsoleLog(L"[STEP 2/3] Copia delle sezioni statiche in build/Release/" + outputStem + L".dol...");
+            std::filesystem::path destDol = root / "build" / "Release" / (outputStem + L".dol");
             std::filesystem::copy_file(dolPath, destDol, std::filesystem::copy_options::overwrite_existing);
+            // Alias legacy usato solo dal fallback di selezione DOL della GUI.
+            std::filesystem::copy_file(dolPath, root / "build" / "Release" / "boot.dol",
+                                       std::filesystem::copy_options::overwrite_existing);
             std::error_code ec;
             auto sz = std::filesystem::file_size(destDol, ec);
             AppendConsoleLog(L"[STEP 2/3] OK! File DOL aggiornato per il runtime" +

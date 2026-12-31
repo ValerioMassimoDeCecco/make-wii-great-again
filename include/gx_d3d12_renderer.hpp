@@ -43,6 +43,7 @@ public:
     ~D3D12Renderer() { try { shutdown(); } catch (const std::exception& error) { std::fprintf(stderr,"DirectX 12 shutdown: %s\n",error.what()); } }
     void initialize(HWND hwnd,uint32_t width,uint32_t height,double scale=0.5,double aspect=16.0/9);
     bool render(const gx::FramePacket& packet,bool display,uint64_t submission_serial=0);
+    bool present_rgba(const gx::TexturePixels& pixels,uint64_t submission_serial);
     void resize(uint32_t width,uint32_t height);
     void set_render_scale(double scale);
     gxr::RenderPixels capture(uint64_t serial,bool efb);
@@ -966,6 +967,38 @@ inline bool D3D12Renderer::render(const gx::FramePacket& packet,bool display,uin
     } catch (...) {
         // A mid-recording exception leaves the command list open; close it so the
         // allocator can be reset on the next packet instead of failing permanently.
+        slot.command->Close();
+        throw;
+    }
+}
+inline bool D3D12Renderer::present_rgba(const gx::TexturePixels& pixels,uint64_t submission_serial) {
+    using namespace d3d_detail;
+    if (!initialized_) throw std::logic_error("DirectX renderer is not initialized");
+    if (!width_ || !height_) return false;
+    if (!submission_serial || submission_serial<=last_serial_) throw std::invalid_argument("DirectX submission serial must increase");
+    if (pixels.gpu_only || pixels.channels!=gx::TextureChannels::rgba || pixels.levels.size()!=1 || !pixels.levels[0].width || !pixels.levels[0].height)
+        throw std::invalid_argument("Invalid DirectX raw frame pixels");
+    if (output_dirty_) rebuild_output();
+    const auto start=Clock::now();
+    Slot* available=begin(65536,texture_registers);
+    if (!available) { idle(); available=begin(65536,texture_registers); if (!available) return false; }
+    Slot& slot=*available;
+    try {
+        auto source=upload_texture(slot,&pixels);
+        slot.images.push_back(source);
+        blit(slot,*source,0,*output_,0,{0,0,1,1},0,false);
+        const auto backbuffer=swapchain_->GetCurrentBackBufferIndex();
+        transition(slot,*output_,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        D3D12_RESOURCE_BARRIER barrier{}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; barrier.Transition={backbuffers_[backbuffer].Get(),0,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST}; slot.command->ResourceBarrier(1,&barrier);
+        slot.command->CopyResource(backbuffers_[backbuffer].Get(),output_->resource.Get()); std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter); slot.command->ResourceBarrier(1,&barrier);
+        submit(slot,submission_serial);
+        last_serial_=submission_serial; last_output_=submission_serial;
+        stats_.submit_ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+        const auto before=Clock::now();
+        check(swapchain_->Present(0,tearing_?DXGI_PRESENT_ALLOW_TEARING:0),"Present DirectX frame");
+        stats_.present_ms=std::chrono::duration<double,std::milli>(Clock::now()-before).count(); ++stats_.presentations;
+        return true;
+    } catch (...) {
         slot.command->Close();
         throw;
     }

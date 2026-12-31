@@ -39,7 +39,7 @@ public:
     struct BridgeStats {
         uint64_t draws = 0, vertices = 0, skippedPrimitives = 0;
         uint64_t drawErrors = 0, copyErrors = 0, paletteErrors = 0;
-        uint64_t packets = 0, presents = 0, copies = 0;
+        uint64_t packets = 0, presents = 0, rawPresents = 0, copies = 0;
         uint64_t textureDecodes = 0, textureEvictions = 0, textureHits = 0;
         size_t pendingDraws = 0;
     };
@@ -151,6 +151,42 @@ public:
         return lastOutputSerial_;
     }
 
+    bool gxUsed() const { return gxUsed_.load(std::memory_order_relaxed); }
+
+    // Giochi software (nessuna attivita' GX): presentano l'XFB YUYV direttamente.
+    bool presentRawXfb(const uint8_t* xfb, uint32_t width, uint32_t height) {
+        if (!xfb || width < 2 || height == 0 || width > 1024 || height > 1024) return false;
+        if (gxUsed_.load(std::memory_order_relaxed)) return false;
+        std::vector<uint32_t> converted(size_t(width) * height);
+        if (WiiPort::ConvertXfbToRgba(xfb, width, height, converted.data(), width, false, true,
+                                      WiiPort::XfbDeinterlace::Weave, true) != height)
+            return false;
+        gx::TexturePixels pixels;
+        pixels.channels = gx::TextureChannels::rgba;
+        pixels.levels.push_back({width, height, {}});
+        auto& bytes = pixels.levels[0].rgba;
+        bytes.resize(converted.size() * 4u);
+        std::memcpy(bytes.data(), converted.data(), bytes.size());
+        std::lock_guard lock(mutex_);
+        if (gxUsed_.load(std::memory_order_relaxed) || !renderer_.initialized()) return false;
+        const uint64_t serial = ++renderSerial_;
+        try {
+            bool ok = renderer_.present_rgba(pixels, serial);
+            if (!ok) {
+                renderer_.wait_for_pending(1000000000ull);
+                ok = renderer_.present_rgba(pixels, serial);
+            }
+            if (!ok) throw std::runtime_error("renderer rejected raw frame " + std::to_string(serial));
+        } catch (const std::exception& e) {
+            logError(std::string("raw XFB present error: ") + e.what());
+            return false;
+        }
+        lastOutputSerial_ = serial;
+        ++stats_.rawPresents;
+        pacer_.OnPresent();
+        return true;
+    }
+
     void OnRawBp(uint8_t reg, uint32_t val) override {
         std::lock_guard lock(mutex_);
         if (reg == 0x65) {
@@ -212,6 +248,7 @@ public:
 
     bool OnRawDraw(uint8_t primType, uint8_t vtxFmt, uint16_t vtxCount,
                    const uint8_t* data, size_t byteSize) override {
+        gxUsed_.store(true, std::memory_order_relaxed);
         std::lock_guard lock(mutex_);
         try {
             buildDraw(primType, vtxFmt, vtxCount, data, byteSize);
@@ -229,6 +266,7 @@ public:
 
     bool OnRawEFBCopy(uint32_t val) override {
         (void)val;
+        gxUsed_.store(true, std::memory_order_relaxed);
         std::lock_guard lock(mutex_);
         try {
             submitCopy();
@@ -297,6 +335,7 @@ private:
     uint64_t lastOutputSerial_ = 0;
     uint64_t errorLogCount_ = 0;
     std::array<bool, 256> skippedPrimLogged_{};
+    std::atomic<bool> gxUsed_{false};
     FramePacer pacer_;
     BridgeStats stats_;
 

@@ -357,6 +357,16 @@ if(WII_BUILD_TESTS)
     target_include_directories(test_ppc_compat PRIVATE include)
     add_test(NAME ppc_compat COMMAND test_ppc_compat)
 
+    # Regressione runtime: registri VI (default/letture) e sidecar game_path per eseguibile.
+    add_executable(test_runtime_fixes tests/test_runtime_fixes.cpp)
+    target_include_directories(test_runtime_fixes PRIVATE include)
+    if(WIN32)
+        target_link_libraries(test_runtime_fixes PRIVATE bcrypt)
+    else()
+        target_link_libraries(test_runtime_fixes PRIVATE ${WII_CRYPTO} Threads::Threads)
+    endif()
+    add_test(NAME runtime_fixes COMMAND test_runtime_fixes)
+
     # Diagnostica del lifter: opcode/NO-OP non supportati devono essere contati.
     add_executable(test_lifter_diagnostics tests/test_lifter_diagnostics.cpp)
     target_include_directories(test_lifter_diagnostics PRIVATE include)
@@ -424,7 +434,7 @@ if(WII_BUILD_TESTS)
     add_custom_target(WiiRecomp_Tests DEPENDS
         test_build_log test_studio_version test_rel_loader test_wiimote_feedback
         test_asset_formats test_system_ios test_input_script test_audio_ax test_gx_visual test_gx_runtime
-        test_libogc_resolver test_ppc_compat test_lifter_diagnostics test_disc_reader
+        test_libogc_resolver test_ppc_compat test_runtime_fixes test_lifter_diagnostics test_disc_reader
         rel_runtime_compile_check test_codegen_split
     )
     if(WIN32)

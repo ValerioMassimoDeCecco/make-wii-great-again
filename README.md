@@ -361,7 +361,7 @@ values are fictional.
 
 | Name | Purpose | Mandatory | Default | Example |
 | :--- | :--- | :--- | :--- | :--- |
-| `WII_GAME_PATH` | Game path when not passed as first argument | No | empty (then `game_path.txt` / `boot.dol`) | `C:\games\game.dol` |
+| `WII_GAME_PATH` | Game path when not passed as first argument | No | empty (then `<stem>.game_path.txt` / `game_path.txt` / `<stem>.dol` / `boot.dol`) | `C:\games\game.dol` |
 | `WII_REL_MODULE` | Name of the REL module to load from disc at startup (read in generated code) | No | empty | `example.rel` |
 | `WII_DEINTERLACE` | Deinterlace mode: `weave` or `bob` | No | `config.ini` value (`weave`) | `bob` |
 | `WII_GX_FILTER` / `WII_TEX_FILTER` | Texture filter; `WII_GX_FILTER` takes precedence. `fast`/`nearest`/`point`/`off` = level 0 point sampling, anything else = `hw` | No | `gx_filter` value (`hw`) | `fast` |
@@ -407,8 +407,9 @@ values are fictional.
   application backend.
 - **Local data**:
   - `config.ini` — runtime configuration;
-  - `game_path.txt` — selected game path, written by Studio in the root and `build/Release`
-    and used by the runtime; ignored by Git;
+  - `<stem>.game_path.txt` - selected game path sidecar for each executable, written by Studio
+    in the root and `build/Release` and used by the runtime (legacy `game_path.txt` is also read
+    as a fallback); ignored by Git;
   - `nand/` — saves and NAND data mapped to a host folder in the working directory (it is not
     a raw NAND image);
   - `native_runtime.log` — runtime log, truncated on every start in the working directory;
@@ -515,7 +516,7 @@ downloads the tools pinned with SHA-256 and creates a type 2 AppImage with an `A
 
 **Release procedure**
 
-1. Update `kStudioVersion` in `src/gui/studio_version.hpp` (currently `0.5.2`).
+1. Update `kStudioVersion` in `src/gui/studio_version.hpp` (currently `0.5.3`).
 2. Optionally add `.github/release-notes/<tag>.md` (e.g. `.github/release-notes/v0.5.0.md`).
 3. Create the annotated tag `v<kStudioVersion>` on the commit and push commit and tag.
 4. CI rejects tags other than `v<kStudioVersion>`, verifies that the binaries contain the
@@ -608,9 +609,9 @@ wiirecomp <file.dol|file.wbfs|file.iso|file.rvz> [output.cpp] [--symbols <map_fi
 **Recompilation pipeline**
 
 1. Runs `wiirecomp` in-process with `--split=<physical core count>`.
-2. Writes `game_path.txt` in the root and in `build/Release`; for `.dol` inputs it copies the
-   file to `build/Release/boot.dol`, for disc images it leaves the image path in
-   `game_path.txt`.
+2. Writes `<stem>.game_path.txt` in the root and in `build/Release`; for `.dol` inputs it copies
+   the file to `build/Release/<stem>.dol` (plus the legacy `boot.dol` alias), for disc images it
+   leaves the image path in `<stem>.game_path.txt`.
 3. Configures CMake: if `build/CMakeCache.txt` is missing it configures with
    `-DCMAKE_BUILD_TYPE=Release -DWII_VERBOSE_BUILD_LOG=ON` (Windows tries the Ninja, MinGW
    Makefiles and default generators in order; Linux uses the default generator); if the cache
@@ -637,9 +638,11 @@ the workspace described in [Installation](#installation).
 ./build-linux/Release/game "/home/user/games/game.rvz"
 ```
 
-**Game lookup**: `argv[1]`, then `WII_GAME_PATH`; if empty, `LoadDol` tries `gamePath`,
-`game_path.txt`, `boot.dol`, `./boot.dol`, `../boot.dol`, `../../boot.dol` and, on Windows only,
-the hardcoded legacy path `C:/Users/Valerio/Desktop/wiirecomp/boot.dol`.
+**Game lookup**: `argv[1]`, then `WII_GAME_PATH`; if empty, `LoadDol` tries `gamePath`, the
+per-executable sidecar `<stem>.game_path.txt` (executable folder, then current directory),
+`<stem>.dol` (executable folder, then current directory), legacy `game_path.txt`, `boot.dol`,
+`./boot.dol`, `../boot.dol`, `../../boot.dol` and, on Windows only, the hardcoded legacy path
+`C:/Users/Valerio/Desktop/wiirecomp/boot.dol`.
 
 **Working directory**: `config.ini`, `game_path.txt`, `boot.dol`, `nand/`, `native_runtime.log`
 and `native_screenshot.bmp` are relative to the current directory. Studio launches the game from

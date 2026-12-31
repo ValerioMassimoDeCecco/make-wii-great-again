@@ -795,7 +795,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         const bool fieldChanged = fieldMode && curFieldSeq != s_LastFieldSeq;
         const bool refreshDue = WiiPort::XfbRefreshDue(nowTick, s_LastPresentTick);
         if (g_GxD3d12Active.load(std::memory_order_acquire)) {
-            // Il renderer D3D12 presenta dentro OnRawEFBCopy sul thread guest; qui restano solo catture e log.
+            // I giochi con GX presentano dentro OnRawEFBCopy sul thread guest; quelli
+            // software (nessuna attivita' GX) presentano qui l'XFB raw.
+            if (g_GxD3d12Bridge && !g_GxD3d12Bridge->gxUsed() && (xfbChanged || refreshDue)) {
+                if (g_GxD3d12Bridge->presentRawXfb(g_Memory.GetXfbHost(), g_Memory.xfbWidth, g_Memory.xfbHeight)) {
+                    s_LastRenderedXfbSeq = curXfbSeq;
+                    s_LastPresentTick = nowTick;
+                }
+            }
             if (!firstFramePresentedLogged && g_GxD3d12Bridge) {
                 const uint64_t serial = g_GxD3d12Bridge->lastOutputSerial();
                 if (serial != 0) {
@@ -894,13 +901,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
                 char lbuf[2048];
                 snprintf(lbuf, sizeof(lbuf),
                     "[d3d12] stats draws=%llu verts=%llu skipped=%llu drawErr=%llu copyErr=%llu palErr=%llu "
-                    "packets=%llu presents=%llu copies=%llu texDecodes=%llu texHits=%llu texEvict=%llu pending=%zu | "
+                    "packets=%llu presents=%llu raw=%llu copies=%llu texDecodes=%llu texHits=%llu texEvict=%llu pending=%zu | "
                     "gpu presents=%llu textures=%llu states=%llu validation=%u submit=%.2fms present=%.2fms | "
                     "prof gxcyc=%llu wgcyc=%llu dispcyc=%llu stepcyc=%llu usgx=%llu sleep=%llu usax=%llu interp=%llu steps=%llu disp=%llu ax=%llu",
                     (unsigned long long)st.draws, (unsigned long long)st.vertices,
                     (unsigned long long)st.skippedPrimitives, (unsigned long long)st.drawErrors,
                     (unsigned long long)st.copyErrors, (unsigned long long)st.paletteErrors,
                     (unsigned long long)st.packets, (unsigned long long)st.presents,
+                    (unsigned long long)st.rawPresents,
                     (unsigned long long)st.copies, (unsigned long long)st.textureDecodes,
                     (unsigned long long)st.textureHits, (unsigned long long)st.textureEvictions,
                     st.pendingDraws, (unsigned long long)rs.presentations, (unsigned long long)rs.textures,

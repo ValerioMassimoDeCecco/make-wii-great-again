@@ -244,3 +244,31 @@ Target in `if(WIN32)` di `CMakeLists.txt`: link `d3d12 dxgi d3dcompiler user32`,
 
 ### Prossimo passo
 - Controllare run GitHub Actions del tag `v0.5.2` e presenza asset in Releases (`WiiRecomp_Studio_Setup.exe`, `WiiRecomp_Studio-x86_64.AppImage`); provare `Ricompila in EXE` con Studio 0.5.2 e MinGW su NFS.
+
+## Sessione 2026-12-31 (issue #16): schermo bianco cube.dol e path giochi
+
+### Diagnosi
+- `cube.dol` e' software renderer bare-metal: scrive YUYV 4:2:2 640x480 direttamente nell'XFB, nessuna attivita' GX/WGPIPE.
+- `HandleMMIO_Read` non gestiva i registri VI letti da `cube.dol` (`0xCC002000`, `0xCC00206C`, fb `0xCC00201C`/`0xCC002024`): aggiunti default NTSC 480i (`viVertTiming=0x0F06`, `viClock=0`) e read/write 16/32-bit coerenti.
+- Con `g_GxD3d12Active` true e nessun draw/copia GX, il main loop non presentava l'XFB raw (present solo in `OnRawEFBCopy`): `presents=0`, finestra bianca.
+- Compilare `cube.dol` sovrascriveva il `game_path.txt` condiviso in root/`build/Release`, rompendo anche l'exe NFS gia' compilato.
+
+### Fix
+- `include/gx_d3d12_renderer.hpp`: nuovo `present_rgba(const gx::TexturePixels&, uint64_t serial)` (upload RGBA8, blit su output, copy backbuffer, Present).
+- `include/gx_d3d12_bridge.hpp`: `presentRawXfb` (conversione `ConvertXfbToRgba` weave, serial, `stats_.rawPresents`, pacer), flag atomico `gxUsed_` impostato in `OnRawDraw`/`OnRawEFBCopy`, `gxUsed()`.
+- `src/runtime/native_main.cpp`: branch D3D12 main loop presenta raw XFB solo se `!gxUsed()` e `(xfbChanged || refreshDue)`; log stats con `raw=%llu`.
+- `include/wii_runtime.hpp`: sidecar `<stem>.game_path.txt` (exeDir poi CWD), `<stem>.dol`, poi legacy `game_path.txt`/`boot.dol`; default/read VI.
+- GUI (`main_gui.cpp`, `main_gui_qt.cpp`): scrive `<stem>.game_path.txt` in root e `build/Release`, copia `.dol` in `build/Release/<stem>.dol` + alias `boot.dol`; commento in `src/recompiler/main.cpp`.
+- Test: `tests/test_runtime_fixes.cpp` (CMake target `test_runtime_fixes`, in `WiiRecomp_Tests`); check `gxUsed`/`presentRawXfb` in `tests/test_gx_d3d12_renderer.cpp`.
+
+### Verifica
+- `cube_ws` (copia header aggiornati + `native_main.cpp`): `cube.exe` run `WII_EXIT_MS=8000`, `EXIT=0`; log `[VI] XFB (registro VI) = 0x000B8E20`, `[LOOP] Primo frame guest presentato (D3D12 serial=1)`, stats finale `draws=0 ... presents=0 raw=424 ... | gpu presents=424 ... validation=0`; screenshot 1904x1041 nero con cubo/parallelogramma viola (non bianco).
+- `test_runtime_fixes`: `ALL RUNTIME FIXES TESTS PASSED`.
+- `test_studio_version`, `test_gx_d3d12`, `test_gx_d3d12_gpu`, `test_codegen_split` (con argomenti CTest): PASS/EXIT=0.
+- `test_gx_d3d12_renderer`: passano i nuovi check; fallisce solo il preesistente `attr11 colore 6` (L594) anche su HEAD pulito compilato con WinLibs GCC 16.2 (verificato via `git archive HEAD`); `gx::State s;` in quel TU azzera `formats` pur con `Format` default a components=3/type=4. Non causato da queste modifiche; CI Windows usa MSVC.
+- `wiirecomp` CLI e object `main_gui.cpp` ricompilati con WinLibs GCC 16.2 (`EXIT=0`).
+- Non verificato end-to-end: run NFS (nessun exe/workspace NFS presente in locale); gating coperto da codice + check unitari.
+
+### Release 0.5.3
+- `src/gui/studio_version.hpp` `0.5.3`; `.github/release-notes/v0.5.3.md`; README EN/IT aggiornati (sidecar path, versione).
+- Commit con `Fixes #16`, push `main`, tag `v0.5.3`, commento/verifica issue e CI via API GitHub.
